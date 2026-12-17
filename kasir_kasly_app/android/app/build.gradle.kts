@@ -16,7 +16,8 @@ android {
 
     defaultConfig {
         applicationId = "com.kasly.kasir"
-        minSdk = 26
+        // shortcut: debug uses API 24 for Android 7.0 (SM-A710F) dev testing; release stays API 26 per PRD.
+        minSdk = if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) 26 else 24
         targetSdk = 35
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
