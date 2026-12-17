@@ -6,9 +6,14 @@ export interface AuthContext {
   supabase: SupabaseClient;
 }
 
-function getSupabaseEnv(): { url: string; anonKey: string } | null {
-  const url = process.env.SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY;
+export function getSupabaseEnv(): { url: string; anonKey: string } | null {
+  const url = (
+    process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL
+  )?.trim();
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  )?.trim();
   if (!url || !anonKey) return null;
   return { url, anonKey };
 }

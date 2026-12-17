@@ -86,3 +86,9 @@ CREATE POLICY "transaction_items_owner_all"
   FOR ALL
   USING (auth.uid() = owner_id)
   WITH CHECK (auth.uid() = owner_id);
+
+-- Beri hak akses role authenticated (tetap dibatasi ketat oleh RLS owner_id di atas)
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON public.products, public.transactions, public.transaction_items
+  TO authenticated;
