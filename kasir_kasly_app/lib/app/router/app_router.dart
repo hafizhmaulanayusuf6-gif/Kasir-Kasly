@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../features/finance/view/finance_report_screen.dart';
 import '../../features/navigation/view/kasly_drawer.dart';
-import '../../features/navigation/view/mvp2_placeholder_screen.dart';
 import '../../features/pos/view/pos_screen.dart';
 import '../../features/products/view/manage_products_screen.dart';
+import '../../features/transactions/view/transaction_report_screen.dart';
 
 enum AppPage { pos, transactions, finance, products }
 
@@ -28,8 +29,6 @@ class _KaslyHomeShellState extends State<KaslyHomeShell> {
     setState(() => _currentPage = page);
   }
 
-  void _goToPos() => setState(() => _currentPage = AppPage.pos);
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -41,20 +40,9 @@ class _KaslyHomeShellState extends State<KaslyHomeShell> {
       body: switch (_currentPage) {
         AppPage.pos => PosScreen(onOpenDrawer: _openDrawer),
         AppPage.products => ManageProductsScreen(onOpenDrawer: _openDrawer),
-        AppPage.transactions => Mvp2PlaceholderScreen(
-            title: 'Laporan Transaksi',
-            subtitle: 'Lihat semua transaksi penjualan',
-            icon: Icons.receipt_long_rounded,
-            onOpenDrawer: _openDrawer,
-            onBackToPos: _goToPos,
-          ),
-        AppPage.finance => Mvp2PlaceholderScreen(
-            title: 'Laporan Keuangan',
-            subtitle: 'Analisis keuangan bisnis Anda',
-            icon: Icons.trending_up_rounded,
-            onOpenDrawer: _openDrawer,
-            onBackToPos: _goToPos,
-          ),
+        AppPage.transactions =>
+          TransactionReportScreen(onOpenDrawer: _openDrawer),
+        AppPage.finance => FinanceReportScreen(onOpenDrawer: _openDrawer),
       },
     );
   }

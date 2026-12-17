@@ -1,0 +1,7 @@
+# Salin file ini menjadi android/key.properties (JANGAN commit key.properties ke Git).
+# Buat keystore dengan:
+# keytool -genkey -v -keystore android/app/kasir-kasly-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias kasir-kasly
+storePassword=GANTI_PASSWORD_KEYSTORE
+keyPassword=GANTI_PASSWORD_KEY
+keyAlias=kasir-kasly
+storeFile=kasir-kasly-release.jks

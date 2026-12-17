@@ -32,4 +32,18 @@ class SyncOutboxModel {
         'last_error': lastError,
         'created_at': createdAt.toIso8601String(),
       };
+
+  factory SyncOutboxModel.fromMap(Map<String, Object?> map) => SyncOutboxModel(
+        id: map['id']! as String,
+        entityType: map['entity_type']! as String,
+        entityId: map['entity_id']! as String,
+        payloadJson: map['payload_json']! as String,
+        status: (map['status'] as String?) ?? 'pending',
+        retryCount: (map['retry_count'] as num?)?.toInt() ?? 0,
+        nextRetryAt: map['next_retry_at'] == null
+            ? null
+            : DateTime.tryParse(map['next_retry_at']! as String),
+        lastError: map['last_error'] as String?,
+        createdAt: DateTime.parse(map['created_at']! as String),
+      );
 }

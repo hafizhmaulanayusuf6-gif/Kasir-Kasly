@@ -95,4 +95,18 @@ class ProductDao {
       await txn.insert('sync_outbox', outbox.toMap());
     });
   }
+
+  Future<void> restoreProductsBatch(List<ProductModel> products) async {
+    if (products.isEmpty) return;
+    final db = await _db.database;
+    final batch = db.batch();
+    for (final product in products) {
+      batch.insert(
+        'products',
+        product.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
 }

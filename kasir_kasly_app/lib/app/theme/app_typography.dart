@@ -82,4 +82,24 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
     fontFeatures: tabular,
   );
+
+  static const TextStyle pnlNetProfit = TextStyle(
+    fontFamily: headingFamily,
+    fontFamilyFallback: fallback,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    color: AppColors.success,
+    fontFeatures: tabular,
+    height: 1.2,
+  );
+
+  static const TextStyle kpiValue = TextStyle(
+    fontFamily: headingFamily,
+    fontFamilyFallback: fallback,
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textPrimary,
+    fontFeatures: tabular,
+    height: 1.2,
+  );
 }

@@ -1,3 +1,59 @@
+enum ReportPeriod {
+  all('Semua'),
+  today('Hari Ini'),
+  thisWeek('Minggu Ini'),
+  thisMonth('Bulan Ini');
+
+  const ReportPeriod(this.label);
+
+  final String label;
+
+  ReportDateRange resolveRange({DateTime? now}) {
+    final local = (now ?? DateTime.now()).toLocal();
+    return switch (this) {
+      ReportPeriod.all => const ReportDateRange(),
+      ReportPeriod.today => ReportDateRange(
+          start: DateTime(local.year, local.month, local.day),
+          endExclusive: DateTime(local.year, local.month, local.day + 1),
+        ),
+      ReportPeriod.thisWeek => () {
+          final daysFromMonday = local.weekday - DateTime.monday;
+          final monday = DateTime(
+            local.year,
+            local.month,
+            local.day - daysFromMonday,
+          );
+          return ReportDateRange(
+            start: monday,
+            endExclusive: DateTime(monday.year, monday.month, monday.day + 7),
+          );
+        }(),
+      ReportPeriod.thisMonth => ReportDateRange(
+          start: DateTime(local.year, local.month, 1),
+          endExclusive: DateTime(local.year, local.month + 1, 1),
+        ),
+    };
+  }
+}
+
+class ReportDateRange {
+  const ReportDateRange({this.start, this.endExclusive});
+
+  final DateTime? start;
+  final DateTime? endExclusive;
+
+  bool get isBounded => start != null && endExclusive != null;
+
+  DateTime? get endInclusive =>
+      endExclusive?.subtract(const Duration(milliseconds: 1));
+
+  bool contains(DateTime timestamp) {
+    if (!isBounded) return true;
+    final local = timestamp.toLocal();
+    return !local.isBefore(start!) && local.isBefore(endExclusive!);
+  }
+}
+
 enum PaymentMethod {
   cash('CASH', 'CASH (Tunai)'),
   ewallet('EWALLET', 'EWALLET (QRIS)');
@@ -6,6 +62,11 @@ enum PaymentMethod {
 
   final String code;
   final String label;
+
+  static PaymentMethod fromCode(String code) => switch (code.toUpperCase()) {
+        'EWALLET' => PaymentMethod.ewallet,
+        _ => PaymentMethod.cash,
+      };
 }
 
 class TransactionItemModel {
@@ -97,9 +158,30 @@ class TransactionModel {
         'total_cogs': totalCogs,
         'gross_profit': grossProfit,
         'net_profit': netProfit,
-        'created_at': createdAt.toIso8601String(),
+        'created_at': createdAt.toLocal().toIso8601String(),
         'sync_status': syncStatus,
       };
+
+  factory TransactionModel.fromMap(
+    Map<String, Object?> map, {
+    List<TransactionItemModel> items = const [],
+  }) =>
+      TransactionModel(
+        clientUuid: map['client_uuid']! as String,
+        receiptCode: map['receipt_code']! as String,
+        customerName: map['customer_name']! as String,
+        paymentMethod: PaymentMethod.fromCode(map['payment_method']! as String),
+        subtotal: (map['subtotal']! as num).toInt(),
+        discount: (map['discount']! as num).toInt(),
+        tax: (map['tax']! as num).toInt(),
+        total: (map['total']! as num).toInt(),
+        totalCogs: (map['total_cogs']! as num).toInt(),
+        grossProfit: (map['gross_profit']! as num).toInt(),
+        netProfit: (map['net_profit']! as num).toInt(),
+        createdAt: DateTime.parse(map['created_at']! as String).toLocal(),
+        syncStatus: (map['sync_status'] as String?) ?? 'pending',
+        items: items,
+      );
 
   Map<String, Object?> toSyncPayload() => {
         ...toMap(),

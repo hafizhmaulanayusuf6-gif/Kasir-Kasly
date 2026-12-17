@@ -5,7 +5,9 @@ import '../../../data/models/product_model.dart';
 import '../../../data/models/transaction_model.dart';
 import '../../../data/repositories/product_repository.dart';
 import '../../../data/repositories/transaction_repository.dart';
+import '../../finance/viewmodel/finance_report_view_model.dart';
 import '../../products/viewmodel/product_view_model.dart';
+import '../../transactions/viewmodel/transaction_report_view_model.dart';
 
 class CartItem {
   const CartItem({required this.product, required this.qty});
@@ -259,6 +261,8 @@ class PosViewModel extends Notifier<PosState> {
       await loadProducts();
       await ref.read(productViewModelProvider.notifier).loadProducts();
       ref.invalidate(pendingOutboxCountProvider);
+      ref.invalidate(transactionReportViewModelProvider);
+      ref.invalidate(financeReportViewModelProvider);
       return tx;
     } catch (e) {
       state = state.copyWith(

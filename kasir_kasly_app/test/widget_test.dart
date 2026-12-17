@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kasir_kasly_app/app/router/app_router.dart';
 import 'package:kasir_kasly_app/data/models/product_model.dart';
+import 'package:kasir_kasly_app/data/models/transaction_model.dart';
 import 'package:kasir_kasly_app/data/repositories/product_repository.dart';
 import 'package:kasir_kasly_app/data/repositories/transaction_repository.dart';
 import 'package:kasir_kasly_app/main.dart';
@@ -121,5 +122,128 @@ void main() {
 
     expect(find.text('Es Kopi Susu'), findsOneWidget);
     expect(productRepo.snapshot.length, 3);
+  });
+
+  testWidgets(
+      'Transaction Report screen shows KPI, receipt card, detail sheet, and empty state',
+      (WidgetTester tester) async {
+    final productRepo = FakeProductRepository(sampleProducts());
+    final txRepo = FakeTransactionRepository(productRepo);
+    await txRepo.checkoutAtomic(
+      TransactionModel(
+        clientUuid: 'tx-1',
+        receiptCode: '#TRX17716195',
+        customerName: 'Sean',
+        paymentMethod: PaymentMethod.cash,
+        subtotal: 24000,
+        discount: 2000,
+        tax: 2200,
+        total: 24200,
+        totalCogs: 12000,
+        grossProfit: 12200,
+        netProfit: 8000,
+        createdAt: DateTime(2026, 2, 21, 3, 31),
+        items: const [
+          TransactionItemModel(
+            id: 'item-1',
+            transactionUuid: 'tx-1',
+            productId: 'seed-pisang',
+            productNameSnapshot: 'Pisang Goreng Keju',
+            qty: 2,
+            unitSellPrice: 12000,
+            unitCostPrice: 6000,
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          productRepositoryProvider.overrideWithValue(productRepo),
+          transactionRepositoryProvider.overrideWithValue(txRepo),
+        ],
+        child: const KasirKaslyApp(initialPage: AppPage.transactions),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Laporan Transaksi'), findsOneWidget);
+    expect(find.text('#TRX17716195'), findsOneWidget);
+    expect(find.text('CASH'), findsOneWidget);
+    expect(find.text('Sean'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+
+    // Ketuk kartu struk membuka Bottom Sheet rincian item
+    await tester.tap(find.byKey(const Key('tx_card_tx-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Item Dibeli'), findsOneWidget);
+    expect(find.text('Pisang Goreng Keju'), findsOneWidget);
+
+    // Tutup sheet & ganti ke periode Hari Ini (kosong karena transaksi di Feb 2026)
+    await tester.tap(find.byTooltip('Tutup detail transaksi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('period_chip_today')));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada transaksi'), findsOneWidget);
+  });
+
+  testWidgets('Finance Report screen renders P&L card and key metrics',
+      (WidgetTester tester) async {
+    final productRepo = FakeProductRepository(sampleProducts());
+    final txRepo = FakeTransactionRepository(productRepo);
+    await txRepo.checkoutAtomic(
+      TransactionModel(
+        clientUuid: 'tx-pnl-1',
+        receiptCode: '#TRX999',
+        customerName: 'Pelanggan Umum',
+        paymentMethod: PaymentMethod.ewallet,
+        subtotal: 24000,
+        discount: 2000,
+        tax: 2200,
+        total: 24200,
+        totalCogs: 12000,
+        grossProfit: 12200,
+        netProfit: 8000,
+        createdAt: DateTime(2026, 2, 21, 10, 0),
+        items: const [
+          TransactionItemModel(
+            id: 'item-pnl-1',
+            transactionUuid: 'tx-pnl-1',
+            productId: 'seed-pisang',
+            productNameSnapshot: 'Pisang Goreng Keju',
+            qty: 2,
+            unitSellPrice: 12000,
+            unitCostPrice: 6000,
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          productRepositoryProvider.overrideWithValue(productRepo),
+          transactionRepositoryProvider.overrideWithValue(txRepo),
+        ],
+        child: const KasirKaslyApp(initialPage: AppPage.finance),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Laporan Keuangan'), findsOneWidget);
+    expect(find.text('Laporan Keuangan (P&L)'), findsOneWidget);
+    expect(find.text('Rp 24.200'), findsWidgets); // Pendapatan & Rata-rata
+    expect(find.text('-Rp 12.000'), findsOneWidget); // HPP
+    expect(find.text('Rp 12.200'), findsOneWidget); // Laba Kotor
+    expect(find.text('-Rp 4.200'), findsOneWidget); // Diskon + Pajak
+    expect(find.text('Rp 8.000'), findsOneWidget); // LABA BERSIH
+    expect(find.text('Metrik Penting'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Ringkasan'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Ringkasan'), findsOneWidget);
   });
 }

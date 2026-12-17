@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:kasir_kasly_app/data/models/pnl_summary_model.dart';
 import 'package:kasir_kasly_app/data/models/product_model.dart';
 import 'package:kasir_kasly_app/data/models/transaction_model.dart';
 import 'package:kasir_kasly_app/data/repositories/product_repository.dart';
@@ -72,6 +73,65 @@ class FakeTransactionRepository implements TransactionRepository {
       _productRepo.deductStock(item.productId, item.qty);
     }
     savedTransactions.add(transaction);
+  }
+
+  @override
+  Future<List<TransactionModel>> getTransactions({
+    required ReportPeriod period,
+    DateTime? now,
+  }) async {
+    final range = period.resolveRange(now: now);
+    final filtered = savedTransactions
+        .where((tx) => range.contains(tx.createdAt))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return filtered;
+  }
+
+  @override
+  Future<PnlSummaryModel> getPnlSummary({
+    required ReportPeriod period,
+    DateTime? now,
+  }) async {
+    final list = await getTransactions(period: period, now: now);
+    if (list.isEmpty) return PnlSummaryModel.empty(period);
+
+    var revenue = 0;
+    var totalCogs = 0;
+    var totalDiscount = 0;
+    var totalTax = 0;
+    var totalItemsSold = 0;
+    DateTime? earliest;
+    DateTime? latest;
+
+    for (final tx in list) {
+      revenue += tx.total;
+      totalDiscount += tx.discount;
+      totalTax += tx.tax;
+      // Strictly aggregate from transaction_items.unitCostPrice snapshot.
+      for (final item in tx.items) {
+        totalItemsSold += item.qty;
+        totalCogs += item.qty * item.unitCostPrice;
+      }
+      if (earliest == null || tx.createdAt.isBefore(earliest)) {
+        earliest = tx.createdAt;
+      }
+      if (latest == null || tx.createdAt.isAfter(latest)) {
+        latest = tx.createdAt;
+      }
+    }
+
+    return PnlSummaryModel(
+      period: period,
+      revenue: revenue,
+      totalCogs: totalCogs,
+      totalDiscount: totalDiscount,
+      totalTax: totalTax,
+      transactionCount: list.length,
+      totalItemsSold: totalItemsSold,
+      earliestTransactionAt: earliest,
+      latestTransactionAt: latest,
+    );
   }
 
   @override

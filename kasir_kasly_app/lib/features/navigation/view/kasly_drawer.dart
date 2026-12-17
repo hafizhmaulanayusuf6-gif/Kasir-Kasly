@@ -5,6 +5,7 @@ import '../../../app/router/app_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../data/repositories/transaction_repository.dart';
+import '../../sync/viewmodel/sync_view_model.dart';
 
 class KaslyDrawer extends ConsumerWidget {
   const KaslyDrawer({
@@ -16,12 +17,47 @@ class KaslyDrawer extends ConsumerWidget {
   final AppPage currentPage;
   final ValueChanged<AppPage> onSelectPage;
 
+  void _openLoginDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => const _SupabaseLoginDialog(),
+    );
+  }
+
+  Future<void> _confirmRestore(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pulihkan Data dari Cloud?'),
+        content: const Text(
+          'Produk dan riwayat transaksi dari akun cloud akan disinkronkan ke SQLite lokal HP ini.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Pulihkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(syncViewModelProvider.notifier).restoreFromCloud();
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pendingCount = ref.watch(pendingOutboxCountProvider).maybeWhen(
+    final syncState = ref.watch(syncViewModelProvider);
+    final syncVm = ref.read(syncViewModelProvider.notifier);
+    final pendingFromOutbox = ref.watch(pendingOutboxCountProvider).maybeWhen(
           data: (count) => count,
-          orElse: () => 0,
+          orElse: () => syncState.pendingCount,
         );
+    final pendingCount = pendingFromOutbox;
 
     return Drawer(
       width: 300,
@@ -85,15 +121,22 @@ class KaslyDrawer extends ConsumerWidget {
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.offline_bolt_rounded,
-                          size: 13, color: Color(0xFF4ADE80)),
-                      SizedBox(width: 6),
+                      Icon(
+                        syncState.isOnline
+                            ? Icons.cloud_done_outlined
+                            : Icons.offline_bolt_rounded,
+                        size: 13,
+                        color: const Color(0xFF4ADE80),
+                      ),
+                      const SizedBox(width: 6),
                       Text(
-                        'Mode Offline-First (SQLite)',
-                        style: TextStyle(
+                        syncState.isOnline
+                            ? 'Online · SQLite + Cloud'
+                            : 'Mode Offline-First (SQLite)',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
                           color: Colors.white,
@@ -152,7 +195,7 @@ class KaslyDrawer extends ConsumerWidget {
                 const Padding(
                   padding: EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
-                    'STATUS BACKUP CLOUD',
+                    'BACKUP CLOUD & AKUN',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -175,7 +218,7 @@ class KaslyDrawer extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            'Antrean Outbox Lokal',
+                            'Status Backup',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -188,15 +231,19 @@ class KaslyDrawer extends ConsumerWidget {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.kpiAmberBg,
+                              color: syncState.isOnline
+                                  ? AppColors.kpiMintBg
+                                  : AppColors.kpiAmberBg,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
-                              'Offline',
+                            child: Text(
+                              syncState.isOnline ? 'Online' : 'Offline',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.warning,
+                                color: syncState.isOnline
+                                    ? AppColors.success
+                                    : AppColors.warning,
                               ),
                             ),
                           ),
@@ -217,8 +264,8 @@ class KaslyDrawer extends ConsumerWidget {
                         ),
                         child: Text(
                           pendingCount > 0
-                              ? '$pendingCount data menunggu sync (MVP 3)'
-                              : 'Semua perubahan lokal tersimpan rapi',
+                              ? '$pendingCount antrean menunggu backup cloud'
+                              : 'Semua data lokal sudah tersimpan rapi',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -228,6 +275,120 @@ class KaslyDrawer extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      if (syncState.statusMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          syncState.statusMessage!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                      if (syncState.errorMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          syncState.errorMessage!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.danger,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          key: const Key('drawer_sync_now_btn'),
+                          onPressed: syncState.isSyncing
+                              ? null
+                              : () => syncVm.syncNow(manualTrigger: true),
+                          icon: syncState.isSyncing
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_upload_outlined,
+                                  size: 16),
+                          label: const Text('Backup Sekarang'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('drawer_restore_btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 44),
+                            side:
+                                const BorderSide(color: AppColors.borderSubtle),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: syncState.isRestoring
+                              ? null
+                              : () => _confirmRestore(context, ref),
+                          icon: syncState.isRestoring
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.cloud_download_outlined,
+                                  size: 16),
+                          label: const Text('Pulihkan Data dari Cloud'),
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Divider(height: 1, color: AppColors.borderSubtle),
+                      ),
+                      if (syncState.isSignedIn) ...[
+                        Text(
+                          syncState.session!.email,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            key: const Key('drawer_logout_btn'),
+                            onPressed: syncVm.signOut,
+                            icon: const Icon(
+                              Icons.logout_rounded,
+                              size: 16,
+                              color: AppColors.danger,
+                            ),
+                            label: const Text(
+                              'Keluar Akun Cloud',
+                              style: TextStyle(color: AppColors.danger),
+                            ),
+                          ),
+                        ),
+                      ] else
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            key: const Key('drawer_login_btn'),
+                            onPressed: () => _openLoginDialog(context),
+                            icon: const Icon(Icons.login_rounded, size: 16),
+                            label: const Text('Login Akun Supabase'),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -236,6 +397,89 @@ class KaslyDrawer extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SupabaseLoginDialog extends ConsumerStatefulWidget {
+  const _SupabaseLoginDialog();
+
+  @override
+  ConsumerState<_SupabaseLoginDialog> createState() =>
+      _SupabaseLoginDialogState();
+}
+
+class _SupabaseLoginDialogState extends ConsumerState<_SupabaseLoginDialog> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final ok = await ref.read(syncViewModelProvider.notifier).signIn(
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
+    if (ok && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(syncViewModelProvider);
+    return AlertDialog(
+      title: const Text('Login Backup Cloud'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const Key('login_email_field'),
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email Kasir'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('login_password_field'),
+            controller: _passwordController,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Kata Sandi'),
+          ),
+          if (state.errorMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.errorMessage!,
+              style: const TextStyle(fontSize: 12, color: AppColors.danger),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: state.isSigningIn ? null : () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          key: const Key('login_submit_btn'),
+          onPressed: state.isSigningIn ? null : _submit,
+          child: state.isSigningIn
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Masuk'),
+        ),
+      ],
     );
   }
 }
