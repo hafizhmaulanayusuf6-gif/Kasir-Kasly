@@ -54,6 +54,79 @@ class ReportDateRange {
   }
 }
 
+enum TransactionSortOrder {
+  newest('Terbaru', 'Terbaru', 'created_at DESC'),
+  highestTotal('Tertinggi', 'Total Tertinggi', 'total DESC, created_at DESC'),
+  lowestTotal('Terendah', 'Total Terendah', 'total ASC, created_at DESC');
+
+  const TransactionSortOrder(this.shortLabel, this.label, this.orderBySql);
+
+  final String shortLabel;
+  final String label;
+  final String orderBySql;
+}
+
+class TransactionQueryFilter {
+  const TransactionQueryFilter({
+    this.period = ReportPeriod.all,
+    this.searchQuery = '',
+    this.paymentMethod,
+    this.syncStatus,
+    this.sortOrder = TransactionSortOrder.newest,
+    this.limit = 25,
+    this.offset = 0,
+  });
+
+  final ReportPeriod period;
+  final String searchQuery;
+  final PaymentMethod? paymentMethod;
+  final String? syncStatus;
+  final TransactionSortOrder sortOrder;
+  final int limit;
+  final int offset;
+
+  bool get hasActiveFilters =>
+      searchQuery.trim().isNotEmpty ||
+      paymentMethod != null ||
+      syncStatus != null ||
+      sortOrder != TransactionSortOrder.newest;
+
+  TransactionQueryFilter copyWith({
+    ReportPeriod? period,
+    String? searchQuery,
+    PaymentMethod? paymentMethod,
+    bool clearPaymentMethod = false,
+    String? syncStatus,
+    bool clearSyncStatus = false,
+    TransactionSortOrder? sortOrder,
+    int? limit,
+    int? offset,
+  }) {
+    return TransactionQueryFilter(
+      period: period ?? this.period,
+      searchQuery: searchQuery ?? this.searchQuery,
+      paymentMethod:
+          clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
+      syncStatus: clearSyncStatus ? null : (syncStatus ?? this.syncStatus),
+      sortOrder: sortOrder ?? this.sortOrder,
+      limit: limit ?? this.limit,
+      offset: offset ?? this.offset,
+    );
+  }
+}
+
+class TransactionPageResult {
+  const TransactionPageResult({
+    required this.items,
+    required this.totalMatchedCount,
+    required this.hasMore,
+  });
+
+  final List<TransactionModel> items;
+  final int totalMatchedCount;
+  final bool hasMore;
+}
+
 enum PaymentMethod {
   cash('CASH', 'CASH (Tunai)'),
   ewallet('EWALLET', 'EWALLET (QRIS)');

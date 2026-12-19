@@ -130,6 +130,11 @@ void main() {
   testWidgets(
       'Transaction Report screen shows KPI, receipt card, detail sheet, and empty state',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final productRepo = FakeProductRepository(sampleProducts());
     final txRepo = FakeTransactionRepository(productRepo);
     await txRepo.checkoutAtomic(
@@ -176,15 +181,26 @@ void main() {
 
     expect(find.text('Laporan Transaksi'), findsOneWidget);
     expect(find.text('#TRX17716195'), findsOneWidget);
-    expect(find.text('CASH'), findsOneWidget);
+    final cardFinder = find.byKey(const Key('tx_card_tx-1'));
+    expect(
+      find.descendant(of: cardFinder, matching: find.text('CASH')),
+      findsOneWidget,
+    );
     expect(find.text('Sean'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
+    expect(
+      find.descendant(of: cardFinder, matching: find.text('Pending')),
+      findsOneWidget,
+    );
 
-    // Ketuk kartu struk membuka Bottom Sheet rincian item
+    // Ketuk kartu untuk expand inline lalu buka Bottom Sheet via tombol Lihat Struk Lengkap
     await tester.tap(find.byKey(const Key('tx_card_tx-1')));
     await tester.pumpAndSettle();
+    expect(find.text('Lihat Struk Lengkap'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tx_detail_btn_tx-1')));
+    await tester.pumpAndSettle();
     expect(find.text('Item Dibeli'), findsOneWidget);
-    expect(find.text('Pisang Goreng Keju'), findsOneWidget);
+    expect(find.text('Pisang Goreng Keju'), findsWidgets);
 
     // Tutup sheet & ganti ke periode Hari Ini (kosong karena transaksi di Feb 2026)
     await tester.tap(find.byTooltip('Tutup detail transaksi'));

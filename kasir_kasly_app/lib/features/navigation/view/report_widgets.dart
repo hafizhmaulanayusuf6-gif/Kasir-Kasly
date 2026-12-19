@@ -166,12 +166,16 @@ class SyncStatusPill extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: color,
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
           ),
         ),
       ],
@@ -199,6 +203,68 @@ class PaymentMethodBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w700,
           color: isCash ? AppColors.success : AppColors.kpiPurpleAccent,
+        ),
+      ),
+    );
+  }
+}
+
+class CustomerInitialsAvatar extends StatelessWidget {
+  const CustomerInitialsAvatar({
+    super.key,
+    required this.name,
+    this.size = 38,
+  });
+
+  final String name;
+  final double size;
+
+  static const List<(Color bg, Color fg)> _palette = [
+    (AppColors.kpiBlueBg, AppColors.primary),
+    (AppColors.kpiMintBg, AppColors.success),
+    (AppColors.kpiAmberIconBg, AppColors.warning),
+    (AppColors.kpiLavenderBorder, AppColors.kpiPurpleAccent),
+    (Color(0xFFFEE2E2), AppColors.danger),
+  ];
+
+  static String extractInitials(String raw) {
+    final parts = raw
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'PU';
+    if (parts.length == 1) {
+      final word = parts.first;
+      return word.substring(0, word.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = name.trim();
+    final hash = trimmed.toLowerCase().codeUnits.fold<int>(
+          0,
+          (acc, code) => (acc + code) & 0x7fffffff,
+        );
+    final (bg, fg) = _palette[hash % _palette.length];
+
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        extractInitials(trimmed),
+        style: TextStyle(
+          fontFamily: AppTypography.headingFamily,
+          fontSize: size * 0.34,
+          fontWeight: FontWeight.w700,
+          color: fg,
         ),
       ),
     );

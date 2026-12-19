@@ -85,7 +85,85 @@ class TransactionDao {
     );
 
     if (txRows.isEmpty) return const [];
+    return _hydrateItems(db, txRows);
+  }
 
+  Future<TransactionPageResult> getTransactionsPage(
+    TransactionQueryFilter filter, {
+    DateTime? now,
+  }) async {
+    final db = await _db.database;
+    final range = filter.period.resolveRange(now: now);
+    final whereParts = <String>[];
+    final whereArgs = <Object?>[];
+
+    if (range.isBounded) {
+      whereParts.add('created_at >= ? AND created_at < ?');
+      whereArgs.addAll([
+        range.start!.toIso8601String(),
+        range.endExclusive!.toIso8601String(),
+      ]);
+    }
+
+    final query = filter.searchQuery.trim().toLowerCase();
+    if (query.isNotEmpty) {
+      whereParts.add(
+        '(LOWER(receipt_code) LIKE ? OR LOWER(customer_name) LIKE ?)',
+      );
+      final pattern = '%$query%';
+      whereArgs.addAll([pattern, pattern]);
+    }
+
+    if (filter.paymentMethod != null) {
+      whereParts.add('payment_method = ?');
+      whereArgs.add(filter.paymentMethod!.code);
+    }
+
+    if (filter.syncStatus != null && filter.syncStatus!.isNotEmpty) {
+      whereParts.add('sync_status = ?');
+      whereArgs.add(filter.syncStatus);
+    }
+
+    final whereClause = whereParts.isEmpty ? null : whereParts.join(' AND ');
+    final countResult = await db.rawQuery(
+      whereClause == null
+          ? 'SELECT COUNT(*) FROM transactions'
+          : 'SELECT COUNT(*) FROM transactions WHERE $whereClause',
+      whereArgs,
+    );
+    final totalMatched = Sqflite.firstIntValue(countResult) ?? 0;
+    if (totalMatched == 0 || filter.offset >= totalMatched) {
+      return TransactionPageResult(
+        items: const [],
+        totalMatchedCount: totalMatched,
+        hasMore: false,
+      );
+    }
+
+    final txRows = await db.query(
+      'transactions',
+      where: whereClause,
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+      orderBy: filter.sortOrder.orderBySql,
+      limit: filter.limit,
+      offset: filter.offset,
+    );
+
+    final items = txRows.isEmpty
+        ? const <TransactionModel>[]
+        : await _hydrateItems(db, txRows);
+
+    return TransactionPageResult(
+      items: items,
+      totalMatchedCount: totalMatched,
+      hasMore: filter.offset + items.length < totalMatched,
+    );
+  }
+
+  Future<List<TransactionModel>> _hydrateItems(
+    Database db,
+    List<Map<String, Object?>> txRows,
+  ) async {
     final uuids = txRows.map((row) => row['client_uuid']! as String).toList();
     final placeholders = List.filled(uuids.length, '?').join(', ');
     final itemRows = await db.query(
