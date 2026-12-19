@@ -26,8 +26,8 @@ android {
 
     defaultConfig {
         applicationId = "com.kasly.kasir"
-        // shortcut: debug uses API 24 for Android 7.0 (SM-A710F) dev testing; release stays API 26 per PRD.
-        minSdk = if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) 26 else 24
+        // Supports Android 7.0+ (API 24) so older UMKM devices like SM-A710F can install release APKs.
+        minSdk = 24
         targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName

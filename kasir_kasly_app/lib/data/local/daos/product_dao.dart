@@ -109,4 +109,29 @@ class ProductDao {
     }
     await batch.commit(noResult: true);
   }
+
+  Future<void> seedSampleProductsAndEnqueue(List<ProductModel> products) async {
+    if (products.isEmpty) return;
+    final db = await _db.database;
+    final now = DateTime.now();
+
+    await db.transaction((txn) async {
+      for (final product in products) {
+        final row = product.copyWith(updatedAt: now);
+        await txn.insert(
+          'products',
+          row.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        final outbox = SyncOutboxModel(
+          id: UuidGenerator.v4(),
+          entityType: 'product',
+          entityId: row.id,
+          payloadJson: jsonEncode(row.toMap()),
+          createdAt: now,
+        );
+        await txn.insert('sync_outbox', outbox.toMap());
+      }
+    });
+  }
 }

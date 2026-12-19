@@ -53,6 +53,15 @@ class FakeProductRepository implements ProductRepository {
     }
   }
 
+  @override
+  Future<void> seedSampleProducts(List<ProductModel> products) async {
+    for (final product in products) {
+      if (!_items.any((p) => p.id == product.id)) {
+        _items.add(product);
+      }
+    }
+  }
+
   void deductStock(String productId, int qty) {
     final idx = _items.indexWhere((p) => p.id == productId);
     if (idx >= 0) {

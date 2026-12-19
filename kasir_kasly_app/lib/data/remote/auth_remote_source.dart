@@ -25,9 +25,23 @@ class AuthSession {
   }
 }
 
+class SignUpResult {
+  const SignUpResult({
+    this.session,
+    required this.requiresEmailConfirmation,
+  });
+
+  final AuthSession? session;
+  final bool requiresEmailConfirmation;
+}
+
 abstract class AuthRemoteSource {
   Future<AuthSession?> readStoredSession();
   Future<AuthSession> signInWithPassword({
+    required String email,
+    required String password,
+  });
+  Future<SignUpResult> signUpWithPassword({
     required String email,
     required String password,
   });
@@ -123,8 +137,38 @@ class SupabaseAuthRemoteSource implements AuthRemoteSource {
       ),
     );
 
-    final session = _parseAndStoreSession(response.data ?? const {});
+    final session = await _parseAndStoreSession(response.data ?? const {});
     return session;
+  }
+
+  @override
+  Future<SignUpResult> signUpWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    _ensureConfigured();
+    final response = await _dio.post<Map<String, dynamic>>(
+      '$_supabaseUrl/auth/v1/signup',
+      data: {'email': email.trim(), 'password': password},
+      options: Options(
+        headers: {
+          'apikey': _supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+
+    final data = response.data ?? const <String, dynamic>{};
+    if (data['access_token'] is String && data['refresh_token'] is String) {
+      final session = await _parseAndStoreSession(data);
+      return SignUpResult(
+        session: session,
+        requiresEmailConfirmation: false,
+      );
+    }
+
+    // Supabase returns user object without tokens when email confirmation is enabled.
+    return const SignUpResult(requiresEmailConfirmation: true);
   }
 
   @override

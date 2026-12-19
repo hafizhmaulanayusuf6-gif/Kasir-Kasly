@@ -7,6 +7,8 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/product_model.dart';
 import '../../navigation/view/category_widgets.dart';
 import '../../navigation/view/kasly_app_bar.dart';
+import '../../onboarding/viewmodel/startup_view_model.dart';
+import '../../products/viewmodel/product_view_model.dart';
 import '../viewmodel/pos_view_model.dart';
 import 'widgets/checkout_bottom_sheet.dart';
 
@@ -59,12 +61,28 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(posViewModelProvider);
     final vm = ref.read(posViewModelProvider.notifier);
+    final profile = ref.watch(
+      startupViewModelProvider.select((s) => s.profile),
+    );
+    final allProducts = ref.watch(
+      productViewModelProvider.select((s) => s.allProducts),
+    );
+    final categories = buildCategoryFilterList(
+      presets: profile.defaultCategories,
+      existingProductCategories: [
+        ...allProducts.map((p) => p.category),
+        ...state.products.map((p) => p.category),
+      ],
+    );
+    final subtitle = profile.address.isNotEmpty
+        ? profile.address
+        : 'Kelola penjualan dengan mudah';
 
     return Column(
       children: [
         KaslyGradientAppBar(
-          title: 'Kasir Kasly',
-          subtitle: 'Kelola penjualan dengan mudah',
+          title: profile.storeName,
+          subtitle: subtitle,
           onMenuTap: widget.onOpenDrawer,
           trailing: _CartAppBarButton(
             count: state.totalCartItems,
@@ -81,6 +99,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     const SizedBox(height: 10),
                     CategoryFilterBar(
                       selected: state.selectedCategory,
+                      categories: categories,
                       onSelected: vm.selectCategory,
                     ),
                     Padding(

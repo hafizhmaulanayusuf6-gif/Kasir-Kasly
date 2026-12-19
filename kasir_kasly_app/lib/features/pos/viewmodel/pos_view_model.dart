@@ -6,6 +6,7 @@ import '../../../data/models/transaction_model.dart';
 import '../../../data/repositories/product_repository.dart';
 import '../../../data/repositories/transaction_repository.dart';
 import '../../finance/viewmodel/finance_report_view_model.dart';
+import '../../onboarding/viewmodel/startup_view_model.dart';
 import '../../products/viewmodel/product_view_model.dart';
 import '../../transactions/viewmodel/transaction_report_view_model.dart';
 
@@ -105,8 +106,18 @@ class PosState {
 class PosViewModel extends Notifier<PosState> {
   @override
   PosState build() {
+    ref.listen(startupViewModelProvider, (_, next) {
+      if (next.profile.isSetupCompleted &&
+          state.taxRatePercent != next.profile.taxRatePercent) {
+        state = state.copyWith(taxRatePercent: next.profile.taxRatePercent);
+      }
+    });
+    final initialProfile = ref.read(startupViewModelProvider).profile;
+    final initialTax = initialProfile.isSetupCompleted
+        ? initialProfile.taxRatePercent
+        : 10;
     Future.microtask(loadProducts);
-    return const PosState(isLoading: true);
+    return PosState(isLoading: true, taxRatePercent: initialTax);
   }
 
   ProductRepository get _productRepo => ref.read(productRepositoryProvider);

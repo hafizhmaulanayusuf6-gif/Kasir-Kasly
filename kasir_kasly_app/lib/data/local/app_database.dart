@@ -2,14 +2,14 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../models/product_model.dart';
+import '../models/store_profile_model.dart';
 
 class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
   static const String _dbName = 'kasir_kasly.db';
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
 
   Database? _database;
 
@@ -24,6 +24,7 @@ class AppDatabase {
       version: _dbVersion,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
     return _database!;
   }
@@ -87,6 +88,8 @@ class AppDatabase {
       )
     ''');
 
+    await _createStoreProfileTable(db);
+
     await db.execute(
       'CREATE INDEX idx_products_active_cat ON products (is_deleted, category)',
     );
@@ -96,77 +99,59 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX idx_outbox_status ON sync_outbox (status, created_at)',
     );
-
-    await _seedInitialProducts(db);
   }
 
-  Future<void> _seedInitialProducts(Database db) async {
-    final now = DateTime.now();
-    final seeds = [
-      ProductModel(
-        id: 'seed-pisang-goreng-keju',
-        name: 'Pisang Goreng Keju',
-        category: 'Snack',
-        sellPrice: 12000,
-        costPrice: 6000,
-        stock: 20,
-        updatedAt: now,
-      ),
-      ProductModel(
-        id: 'seed-kentang-goreng',
-        name: 'Kentang Goreng',
-        category: 'Snack',
-        sellPrice: 15000,
-        costPrice: 7000,
-        stock: 23,
-        updatedAt: now,
-      ),
-      ProductModel(
-        id: 'seed-air-mineral-600l',
-        name: 'Air Mineral 600 L',
-        category: 'Minuman',
-        sellPrice: 5000,
-        costPrice: 2500,
-        stock: 98,
-        updatedAt: now,
-      ),
-      ProductModel(
-        id: 'seed-matcha-latte-ice',
-        name: 'Matcha Latte Ice',
-        category: 'Minuman',
-        sellPrice: 22000,
-        costPrice: 10000,
-        stock: 30,
-        updatedAt: now,
-      ),
-      ProductModel(
-        id: 'seed-nasi-goreng-spesial',
-        name: 'Nasi Goreng Spesial',
-        category: 'Makanan',
-        sellPrice: 25000,
-        costPrice: 12000,
-        stock: 24,
-        updatedAt: now,
-      ),
-      ProductModel(
-        id: 'seed-ayam-geprek-sambal',
-        name: 'Ayam Geprek Sambal',
-        category: 'Makanan',
-        sellPrice: 20000,
-        costPrice: 10000,
-        stock: 29,
-        updatedAt: now,
-      ),
-    ];
-
-    final batch = db.batch();
-    for (final product in seeds) {
-      batch.insert(
-        'products',
-        product.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createStoreProfileTable(db);
+      final existingProducts = Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM products'),
+          ) ??
+          0;
+      final existingTx = Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM transactions'),
+          ) ??
+          0;
+      // Existing v1 installs keep direct access to POS with their prior 10% tax default.
+      if (existingProducts > 0 || existingTx > 0) {
+        final migrated = StoreProfileModel(
+          storeName: 'Kasir Kasly',
+          businessType: StoreProfileModel.businessKuliner,
+          taxRatePercent: 10,
+          isSetupCompleted: true,
+          updatedAt: DateTime.now(),
+        );
+        await db.insert(
+          'store_profile',
+          migrated.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
     }
-    await batch.commit(noResult: true);
+  }
+
+  Future<void> _createStoreProfileTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS store_profile (
+        id TEXT PRIMARY KEY,
+        store_name TEXT NOT NULL,
+        business_type TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        tax_rate_percent INTEGER NOT NULL DEFAULT 0,
+        is_setup_completed INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> clearLocalBusinessData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('transaction_items');
+      await txn.delete('transactions');
+      await txn.delete('products');
+      await txn.delete('sync_outbox');
+      await txn.delete('store_profile');
+    });
   }
 }

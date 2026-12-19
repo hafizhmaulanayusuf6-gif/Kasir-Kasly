@@ -46,7 +46,7 @@ void main() {
           productRepositoryProvider.overrideWithValue(productRepo),
           transactionRepositoryProvider.overrideWithValue(txRepo),
         ],
-        child: const KasirKaslyApp(),
+        child: const KasirKaslyApp(skipStartupFlow: true),
       ),
     );
     await tester.pumpAndSettle();
@@ -91,7 +91,10 @@ void main() {
           productRepositoryProvider.overrideWithValue(productRepo),
           transactionRepositoryProvider.overrideWithValue(txRepo),
         ],
-        child: const KasirKaslyApp(initialPage: AppPage.products),
+        child: const KasirKaslyApp(
+          initialPage: AppPage.products,
+          skipStartupFlow: true,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -163,7 +166,10 @@ void main() {
           productRepositoryProvider.overrideWithValue(productRepo),
           transactionRepositoryProvider.overrideWithValue(txRepo),
         ],
-        child: const KasirKaslyApp(initialPage: AppPage.transactions),
+        child: const KasirKaslyApp(
+          initialPage: AppPage.transactions,
+          skipStartupFlow: true,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -226,7 +232,10 @@ void main() {
           productRepositoryProvider.overrideWithValue(productRepo),
           transactionRepositoryProvider.overrideWithValue(txRepo),
         ],
-        child: const KasirKaslyApp(initialPage: AppPage.finance),
+        child: const KasirKaslyApp(
+          initialPage: AppPage.finance,
+          skipStartupFlow: true,
+        ),
       ),
     );
     await tester.pumpAndSettle();

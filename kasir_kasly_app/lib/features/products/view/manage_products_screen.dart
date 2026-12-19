@@ -7,6 +7,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/product_model.dart';
 import '../../navigation/view/category_widgets.dart';
 import '../../navigation/view/kasly_app_bar.dart';
+import '../../onboarding/viewmodel/startup_view_model.dart';
 import '../viewmodel/product_view_model.dart';
 import 'widgets/product_form_sheet.dart';
 
@@ -28,6 +29,13 @@ class ManageProductsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(productViewModelProvider);
     final vm = ref.read(productViewModelProvider.notifier);
+    final profile = ref.watch(
+      startupViewModelProvider.select((s) => s.profile),
+    );
+    final categories = buildCategoryFilterList(
+      presets: profile.defaultCategories,
+      existingProductCategories: state.allProducts.map((p) => p.category),
+    );
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -59,6 +67,7 @@ class ManageProductsScreen extends ConsumerWidget {
                   const SizedBox(height: 10),
                   CategoryFilterBar(
                     selected: state.selectedCategory,
+                    categories: categories,
                     onSelected: vm.selectCategory,
                   ),
                   Expanded(

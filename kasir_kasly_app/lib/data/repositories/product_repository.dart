@@ -8,6 +8,7 @@ abstract class ProductRepository {
   Future<List<ProductModel>> getProducts({String? category, String? query});
   Future<void> saveProduct(ProductModel product);
   Future<void> deleteProduct(String productId);
+  Future<void> seedSampleProducts(List<ProductModel> products);
 }
 
 class LocalProductRepository implements ProductRepository {
@@ -28,6 +29,11 @@ class LocalProductRepository implements ProductRepository {
   @override
   Future<void> deleteProduct(String productId) {
     return _dao.softDeleteProductAndEnqueue(productId);
+  }
+
+  @override
+  Future<void> seedSampleProducts(List<ProductModel> products) {
+    return _dao.seedSampleProductsAndEnqueue(products);
   }
 }
 

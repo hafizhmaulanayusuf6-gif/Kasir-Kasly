@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/product_model.dart';
+import '../../../onboarding/viewmodel/startup_view_model.dart';
 import '../../../pos/viewmodel/pos_view_model.dart';
 import '../../viewmodel/product_view_model.dart';
 
@@ -21,10 +22,13 @@ class ProductFormSheet extends ConsumerStatefulWidget {
 class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _customCategoryController;
   late final TextEditingController _sellPriceController;
   late final TextEditingController _costPriceController;
   late final TextEditingController _stockController;
+  late List<String> _presetCategories;
   late String _category;
+  bool _useCustomCategory = false;
   bool _saving = false;
 
   bool get _isEdit => widget.product != null;
@@ -33,6 +37,10 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
   void initState() {
     super.initState();
     final p = widget.product;
+    final profile = ref.read(startupViewModelProvider).profile;
+    _presetCategories = profile.isSetupCompleted
+        ? profile.defaultCategories
+        : ProductModel.categories;
     _nameController = TextEditingController(text: p?.name ?? '');
     _sellPriceController = TextEditingController(
       text: p != null ? '${p.sellPrice}' : '',
@@ -43,12 +51,21 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
     _stockController = TextEditingController(
       text: p != null ? '${p.stock}' : '10',
     );
-    _category = p?.category ?? ProductModel.categories.first;
+
+    if (p != null && !_presetCategories.contains(p.category)) {
+      _useCustomCategory = true;
+      _category = p.category;
+      _customCategoryController = TextEditingController(text: p.category);
+    } else {
+      _category = p?.category ?? _presetCategories.first;
+      _customCategoryController = TextEditingController();
+    }
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _customCategoryController.dispose();
     _sellPriceController.dispose();
     _costPriceController.dispose();
     _stockController.dispose();
@@ -69,10 +86,13 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
 
+    final resolvedCategory = _useCustomCategory
+        ? _customCategoryController.text.trim()
+        : _category;
     final ok = await ref.read(productViewModelProvider.notifier).saveProduct(
           existingId: widget.product?.id,
           name: _nameController.text,
-          category: _category,
+          category: resolvedCategory,
           sellPrice: _parsedSell,
           costPrice: _parsedCost,
           stock: _parsedStock,
@@ -243,27 +263,37 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  children: ProductModel.categories.map((cat) {
-                    final active = _category == cat;
-                    return Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: Material(
-                          color: active ? AppColors.primary : AppColors.card,
-                          shape: StadiumBorder(
-                            side: active
-                                ? BorderSide.none
-                                : const BorderSide(
-                                    color: AppColors.borderSubtle,
-                                  ),
-                          ),
-                          child: InkWell(
-                            customBorder: const StadiumBorder(),
-                            onTap: () => setState(() => _category = cat),
-                            child: SizedBox(
-                              height: 40,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ..._presetCategories.map((cat) {
+                      final active = !_useCustomCategory && _category == cat;
+                      return Material(
+                        color: active ? AppColors.primary : AppColors.card,
+                        shape: StadiumBorder(
+                          side: active
+                              ? BorderSide.none
+                              : const BorderSide(
+                                  color: AppColors.borderSubtle,
+                                ),
+                        ),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () => setState(() {
+                            _useCustomCategory = false;
+                            _category = cat;
+                          }),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: 40,
+                              minWidth: 48,
+                            ),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
                               child: Center(
+                                widthFactor: 1,
                                 child: Text(
                                   cat,
                                   style: TextStyle(
@@ -280,10 +310,67 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                             ),
                           ),
                         ),
+                      );
+                    }),
+                    Material(
+                      color:
+                          _useCustomCategory ? AppColors.primary : AppColors.card,
+                      shape: StadiumBorder(
+                        side: _useCustomCategory
+                            ? BorderSide.none
+                            : const BorderSide(color: AppColors.borderSubtle),
                       ),
-                    );
-                  }).toList(),
+                      child: InkWell(
+                        key: const Key('product_custom_category_chip'),
+                        customBorder: const StadiumBorder(),
+                        onTap: () => setState(() => _useCustomCategory = true),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: 40,
+                            minWidth: 48,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Center(
+                              widthFactor: 1,
+                              child: Text(
+                                '+ Kustom',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: _useCustomCategory
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _useCustomCategory
+                                      ? Colors.white
+                                      : AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                if (_useCustomCategory) ...[
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: const Key('product_custom_category_field'),
+                    controller: _customCategoryController,
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 40,
+                    decoration: const InputDecoration(
+                      hintText: 'Contoh: Elektronik, Buku, Aksesoris',
+                      counterText: '',
+                    ),
+                    validator: (value) {
+                      if (!_useCustomCategory) return null;
+                      return (value == null || value.trim().isEmpty)
+                          ? 'Nama kategori wajib diisi'
+                          : null;
+                    },
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [

@@ -4,11 +4,43 @@ import '../../../app/theme/app_colors.dart';
 
 const List<String> kFilterCategories = ['Semua', 'Makanan', 'Minuman', 'Snack'];
 
-IconData categoryIcon(String category) => switch (category) {
-      'Minuman' => Icons.local_bar_outlined,
-      'Snack' => Icons.cookie_outlined,
-      'Makanan' => Icons.restaurant_outlined,
-      _ => Icons.grid_view_rounded,
+List<String> buildCategoryFilterList({
+  required List<String> presets,
+  Iterable<String> existingProductCategories = const [],
+}) {
+  final result = <String>['Semua'];
+  final seen = <String>{'semua'};
+
+  void addIfNew(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return;
+    final key = trimmed.toLowerCase();
+    if (seen.add(key)) {
+      result.add(trimmed);
+    }
+  }
+
+  for (final preset in presets) {
+    addIfNew(preset);
+  }
+  for (final cat in existingProductCategories) {
+    addIfNew(cat);
+  }
+  return result;
+}
+
+IconData categoryIcon(String category) => switch (category.toLowerCase()) {
+      'semua' => Icons.grid_view_rounded,
+      'minuman' => Icons.local_bar_outlined,
+      'snack' => Icons.cookie_outlined,
+      'makanan' => Icons.restaurant_outlined,
+      'sembako' => Icons.local_grocery_store_outlined,
+      'kebutuhan' => Icons.shopping_basket_outlined,
+      'atasan' || 'bawahan' || 'pakaian' => Icons.checkroom_outlined,
+      'aksesoris' => Icons.watch_outlined,
+      'layanan' || 'jasa' => Icons.handyman_outlined,
+      'paket' => Icons.card_giftcard_outlined,
+      _ => Icons.inventory_2_outlined,
     };
 
 class CategoryIconBadge extends StatelessWidget {
@@ -23,18 +55,23 @@ class CategoryIconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDrink = category == 'Minuman';
+    final lower = category.toLowerCase();
+    final isCoolTone = lower == 'minuman' ||
+        lower == 'layanan' ||
+        lower == 'jasa' ||
+        lower == 'atasan' ||
+        lower == 'bawahan';
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: isDrink ? AppColors.primarySoft : AppColors.kpiAmberIconBg,
+        color: isCoolTone ? AppColors.primarySoft : AppColors.kpiAmberIconBg,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(
         categoryIcon(category),
         size: 20,
-        color: isDrink ? AppColors.primary : AppColors.warning,
+        color: isCoolTone ? AppColors.primary : AppColors.warning,
       ),
     );
   }
@@ -45,10 +82,12 @@ class CategoryFilterBar extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onSelected,
+    this.categories = kFilterCategories,
   });
 
   final String selected;
   final ValueChanged<String> onSelected;
+  final List<String> categories;
 
   @override
   Widget build(BuildContext context) {
@@ -57,10 +96,10 @@ class CategoryFilterBar extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: kFilterCategories.length,
+        itemCount: categories.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
-          final category = kFilterCategories[index];
+          final category = categories[index];
           final active = category == selected;
           return Material(
             color: active ? AppColors.primary : AppColors.card,

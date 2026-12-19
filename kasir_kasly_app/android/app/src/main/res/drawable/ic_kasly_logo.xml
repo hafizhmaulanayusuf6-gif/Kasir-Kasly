@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle rounded badge card inside adaptive icon safe zone (66dp center) -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M34,26 L74,26 A8,8 0 0,1 82,34 L82,74 A8,8 0 0,1 74,82 L34,82 A8,8 0 0,1 26,74 L26,34 A8,8 0 0,1 34,26 Z" />
+    <!-- Storefront awning -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,37 L72,37 L75,47 C75,50.3 72.3,53 69,53 C66.8,53 64.9,51.8 63.9,50 C62.9,51.8 61,53 58.8,53 C56.6,53 54.7,51.8 53.7,50 C52.7,51.8 50.8,53 48.6,53 C46.4,53 44.5,51.8 43.5,50 C42.5,51.8 40.6,53 38.4,53 C35.1,53 33,50.3 33,47 L36,37 Z" />
+    <!-- Storefront body & register counter -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,56 L71,56 L71,70 C71,71.7 69.7,73 68,73 L40,73 C38.3,73 37,71.7 37,70 L37,56 Z" />
+    <!-- Accent window cutout in primary blue -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M43,61 L55,61 L55,68 L43,68 Z" />
+    <!-- Accent door/check bar in emerald mint -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M59,61 L66,61 L66,73 L59,73 Z" />
+</vector>
+

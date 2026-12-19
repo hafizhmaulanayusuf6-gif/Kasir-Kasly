@@ -5,6 +5,8 @@ import '../../../app/router/app_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../data/repositories/transaction_repository.dart';
+import '../../onboarding/viewmodel/startup_view_model.dart';
+import '../../settings/view/store_settings_sheet.dart';
 import '../../sync/viewmodel/sync_view_model.dart';
 
 class KaslyDrawer extends ConsumerWidget {
@@ -22,6 +24,49 @@ class KaslyDrawer extends ConsumerWidget {
       context: context,
       builder: (_) => const _SupabaseLoginDialog(),
     );
+  }
+
+  void _openStoreSettings(BuildContext context) {
+    Navigator.of(context).pop();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const StoreSettingsSheet(),
+    );
+  }
+
+  Future<void> _confirmSwitchAccount(
+    BuildContext context,
+    WidgetRef ref,
+    int pendingCount,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ganti Akun / Reset Toko?'),
+        content: Text(
+          pendingCount > 0
+              ? 'PERINGATAN: Masih ada $pendingCount data lokal yang belum di-backup ke cloud dan akan terhapus dari HP ini. Sebaiknya klik "Backup Sekarang" dulu sebelum ganti toko.'
+              : 'Data lokal di HP ini akan dibersihkan dan aplikasi kembali ke layar Masuk / Daftar akun toko.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Ya, Ganti Toko'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (context.mounted) Navigator.of(context).pop();
+      await ref.read(syncViewModelProvider.notifier).switchAccountAndReset();
+    }
   }
 
   Future<void> _confirmRestore(BuildContext context, WidgetRef ref) async {
@@ -53,6 +98,9 @@ class KaslyDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final syncState = ref.watch(syncViewModelProvider);
     final syncVm = ref.read(syncViewModelProvider.notifier);
+    final profile = ref.watch(
+      startupViewModelProvider.select((s) => s.profile),
+    );
     final pendingFromOutbox = ref.watch(pendingOutboxCountProvider).maybeWhen(
           data: (count) => count,
           orElse: () => syncState.pendingCount,
@@ -94,14 +142,21 @@ class KaslyDrawer extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Kasir Kasly', style: AppTypography.appBarTitle),
-                          SizedBox(height: 2),
                           Text(
-                            'Kelola penjualan dengan mudah',
+                            profile.storeName,
+                            style: AppTypography.appBarTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            profile.isSetupCompleted
+                                ? '${profile.businessType} · Pajak ${profile.taxRatePercent}%'
+                                : 'Kelola penjualan dengan mudah',
                             style: AppTypography.appBarSubtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -132,14 +187,18 @@ class KaslyDrawer extends ConsumerWidget {
                         color: const Color(0xFF4ADE80),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        syncState.isOnline
-                            ? 'Online · SQLite + Cloud'
-                            : 'Mode Offline-First (SQLite)',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white,
+                      Flexible(
+                        child: Text(
+                          syncState.isOnline
+                              ? 'Online · SQLite + Cloud'
+                              : 'Mode Offline-First (SQLite)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -188,6 +247,13 @@ class KaslyDrawer extends ConsumerWidget {
                   selected: currentPage == AppPage.products,
                   onTap: () => onSelectPage(AppPage.products),
                 ),
+                _DrawerNavTile(
+                  key: const Key('drawer_store_settings_tile'),
+                  icon: Icons.tune_rounded,
+                  label: 'Pengaturan Toko & Pajak',
+                  selected: false,
+                  onTap: () => _openStoreSettings(context),
+                ),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Divider(height: 1, color: AppColors.borderSubtle),
@@ -215,16 +281,20 @@ class KaslyDrawer extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Status Backup',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
+                          const Expanded(
+                            child: Text(
+                              'Status Backup',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -326,6 +396,7 @@ class KaslyDrawer extends ConsumerWidget {
                           key: const Key('drawer_restore_btn'),
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(48, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             side:
                                 const BorderSide(color: AppColors.borderSubtle),
                             shape: RoundedRectangleBorder(
@@ -344,7 +415,12 @@ class KaslyDrawer extends ConsumerWidget {
                                 )
                               : const Icon(Icons.cloud_download_outlined,
                                   size: 16),
-                          label: const Text('Pulihkan Data dari Cloud'),
+                          label: const Text(
+                            'Pulihkan Data Cloud',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5),
+                          ),
                         ),
                       ),
                       const Padding(
@@ -389,6 +465,27 @@ class KaslyDrawer extends ConsumerWidget {
                             label: const Text('Login Akun Supabase'),
                           ),
                         ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          key: const Key('drawer_switch_account_btn'),
+                          onPressed: () => _confirmSwitchAccount(
+                            context,
+                            ref,
+                            pendingCount,
+                          ),
+                          icon: const Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 16,
+                            color: AppColors.textSecondary,
+                          ),
+                          label: const Text(
+                            'Ganti Akun / Reset Toko',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -486,6 +583,7 @@ class _SupabaseLoginDialogState extends ConsumerState<_SupabaseLoginDialog> {
 
 class _DrawerNavTile extends StatelessWidget {
   const _DrawerNavTile({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,

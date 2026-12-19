@@ -56,8 +56,22 @@ class FakeSyncRepository implements SyncRepository {
   }
 
   @override
+  Future<SignUpResult> signUp({
+    required String email,
+    required String password,
+  }) async {
+    final session = await signIn(email: email, password: password);
+    return SignUpResult(session: session, requiresEmailConfirmation: false);
+  }
+
+  @override
   Future<void> signOut() async {
     storedSession = null;
+  }
+
+  @override
+  Future<void> clearLocalDataForAccountSwitch() async {
+    pending = 0;
   }
 
   @override

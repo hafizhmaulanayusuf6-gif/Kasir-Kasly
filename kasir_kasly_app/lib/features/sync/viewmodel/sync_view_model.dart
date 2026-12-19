@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/connectivity_monitor.dart';
+import '../../../core/utils/error_formatter.dart';
 import '../../../data/remote/auth_remote_source.dart';
 import '../../../data/repositories/sync_repository.dart';
 import '../../../data/repositories/transaction_repository.dart';
 import '../../finance/viewmodel/finance_report_view_model.dart';
+import '../../onboarding/viewmodel/startup_view_model.dart';
 import '../../pos/viewmodel/pos_view_model.dart';
 import '../../products/viewmodel/product_view_model.dart';
 import '../../transactions/viewmodel/transaction_report_view_model.dart';
@@ -140,7 +142,7 @@ class SyncViewModel extends Notifier<SyncState> {
     } catch (e) {
       state = state.copyWith(
         isSigningIn: false,
-        errorMessage: 'Login gagal: $e',
+        errorMessage: friendlyErrorMessage(e),
       );
       return false;
     }
@@ -153,6 +155,18 @@ class SyncViewModel extends Notifier<SyncState> {
       statusMessage: 'Keluar dari akun cloud. Mode offline tetap aktif.',
       clearError: true,
     );
+  }
+
+  Future<void> switchAccountAndReset() async {
+    await _repo.signOut();
+    await _repo.clearLocalDataForAccountSwitch();
+    state = state.copyWith(
+      clearSession: true,
+      pendingCount: 0,
+      clearStatus: true,
+      clearError: true,
+    );
+    ref.read(startupViewModelProvider.notifier).resetToWelcome();
   }
 
   Future<bool> syncNow({bool manualTrigger = true, DateTime? now}) async {
@@ -200,7 +214,7 @@ class SyncViewModel extends Notifier<SyncState> {
       state = state.copyWith(
         isSyncing: false,
         pendingCount: pending,
-        errorMessage: 'Sync tertunda (akan dicoba ulang otomatis): $e',
+        errorMessage: 'Sync tertunda: ${friendlyErrorMessage(e)}',
       );
       ref.invalidate(pendingOutboxCountProvider);
       return false;
@@ -228,6 +242,11 @@ class SyncViewModel extends Notifier<SyncState> {
     state = state.copyWith(isRestoring: true, clearError: true);
     try {
       final result = await _repo.restoreFromCloud();
+      if (result.restoredProfile != null) {
+        ref
+            .read(startupViewModelProvider.notifier)
+            .applyRestoredProfile(result.restoredProfile!);
+      }
       state = state.copyWith(
         isRestoring: false,
         statusMessage:
@@ -242,7 +261,7 @@ class SyncViewModel extends Notifier<SyncState> {
     } catch (e) {
       state = state.copyWith(
         isRestoring: false,
-        errorMessage: 'Gagal memulihkan data cloud: $e',
+        errorMessage: 'Gagal pulihkan: ${friendlyErrorMessage(e)}',
       );
       return false;
     }

@@ -1,5 +1,6 @@
 import '../../core/network/api_client.dart';
 import '../models/product_model.dart';
+import '../models/store_profile_model.dart';
 import '../models/transaction_model.dart';
 
 class TransactionSyncResponse {
@@ -16,10 +17,12 @@ class TransactionSyncResponse {
 
 class CloudBackupSnapshot {
   const CloudBackupSnapshot({
+    this.storeProfile,
     required this.products,
     required this.transactions,
   });
 
+  final StoreProfileModel? storeProfile;
   final List<ProductModel> products;
   final List<TransactionModel> transactions;
 }
@@ -29,6 +32,7 @@ abstract class SyncRemoteSource {
     List<Map<String, Object?>> transactions,
   );
   Future<List<String>> syncProducts(List<Map<String, Object?>> products);
+  Future<void> syncStoreProfile(Map<String, Object?> profile);
   Future<CloudBackupSnapshot> fetchBackupSnapshot();
 }
 
@@ -63,18 +67,35 @@ class VercelSyncRemoteSource implements SyncRemoteSource {
   }
 
   @override
+  Future<void> syncStoreProfile(Map<String, Object?> profile) async {
+    await _apiClient.dio.post<Map<String, dynamic>>(
+      '/api/sync/profile',
+      data: profile,
+    );
+  }
+
+  @override
   Future<CloudBackupSnapshot> fetchBackupSnapshot() async {
     final response = await _apiClient.dio.get<Map<String, dynamic>>(
       '/api/backup/snapshot',
     );
     final body = response.data ?? const {};
+    final rawProfile = body['storeProfile'];
     final rawProducts = (body['products'] as List?) ?? const [];
     final rawTransactions = (body['transactions'] as List?) ?? const [];
+
+    final storeProfile = rawProfile is Map
+        ? StoreProfileModel.fromMap(
+            Map<String, Object?>.from(rawProfile)
+              ..['is_setup_completed'] = true,
+          )
+        : null;
 
     final products = rawProducts.map((entry) {
       final map = Map<String, Object?>.from(entry as Map);
       final rawDeleted = map['is_deleted'];
-      map['is_deleted'] = rawDeleted is bool ? (rawDeleted ? 1 : 0) : rawDeleted;
+      map['is_deleted'] =
+          rawDeleted is bool ? (rawDeleted ? 1 : 0) : rawDeleted;
       return ProductModel.fromMap(map);
     }).toList();
 
@@ -92,6 +113,7 @@ class VercelSyncRemoteSource implements SyncRemoteSource {
     }).toList();
 
     return CloudBackupSnapshot(
+      storeProfile: storeProfile,
       products: products,
       transactions: transactions,
     );
