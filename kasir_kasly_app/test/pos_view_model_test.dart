@@ -98,6 +98,64 @@ class FakeTransactionRepository implements TransactionRepository {
   }
 
   @override
+  Future<TransactionPageResult> getTransactionsPage(
+    TransactionQueryFilter filter, {
+    DateTime? now,
+  }) async {
+    final range = filter.period.resolveRange(now: now);
+    final query = filter.searchQuery.trim().toLowerCase();
+
+    final matched = savedTransactions.where((tx) {
+      if (!range.contains(tx.createdAt)) return false;
+      if (query.isNotEmpty &&
+          !tx.receiptCode.toLowerCase().contains(query) &&
+          !tx.customerName.toLowerCase().contains(query)) {
+        return false;
+      }
+      if (filter.paymentMethod != null &&
+          tx.paymentMethod != filter.paymentMethod) {
+        return false;
+      }
+      if (filter.syncStatus != null &&
+          filter.syncStatus!.isNotEmpty &&
+          tx.syncStatus != filter.syncStatus) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    matched.sort((a, b) {
+      return switch (filter.sortOrder) {
+        TransactionSortOrder.newest => b.createdAt.compareTo(a.createdAt),
+        TransactionSortOrder.highestTotal => () {
+            final cmp = b.total.compareTo(a.total);
+            return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+          }(),
+        TransactionSortOrder.lowestTotal => () {
+            final cmp = a.total.compareTo(b.total);
+            return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+          }(),
+      };
+    });
+
+    final total = matched.length;
+    if (filter.offset >= total) {
+      return TransactionPageResult(
+        items: const [],
+        totalMatchedCount: total,
+        hasMore: false,
+      );
+    }
+
+    final slice = matched.skip(filter.offset).take(filter.limit).toList();
+    return TransactionPageResult(
+      items: slice,
+      totalMatchedCount: total,
+      hasMore: filter.offset + slice.length < total,
+    );
+  }
+
+  @override
   Future<PnlSummaryModel> getPnlSummary({
     required ReportPeriod period,
     DateTime? now,

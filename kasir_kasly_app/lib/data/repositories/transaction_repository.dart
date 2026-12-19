@@ -12,6 +12,10 @@ abstract class TransactionRepository {
     required ReportPeriod period,
     DateTime? now,
   });
+  Future<TransactionPageResult> getTransactionsPage(
+    TransactionQueryFilter filter, {
+    DateTime? now,
+  });
   Future<PnlSummaryModel> getPnlSummary({
     required ReportPeriod period,
     DateTime? now,
@@ -36,6 +40,14 @@ class LocalTransactionRepository implements TransactionRepository {
     DateTime? now,
   }) {
     return _txDao.getTransactionsByPeriod(period, now: now);
+  }
+
+  @override
+  Future<TransactionPageResult> getTransactionsPage(
+    TransactionQueryFilter filter, {
+    DateTime? now,
+  }) {
+    return _txDao.getTransactionsPage(filter, now: now);
   }
 
   @override
