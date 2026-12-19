@@ -33,7 +33,7 @@ export const syncTransactionsRequestSchema = z.object({
 export const productPayloadSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  category: z.enum(['Makanan', 'Minuman', 'Snack']),
+  category: z.string().trim().min(1).max(40),
   sell_price: z.number().int().nonnegative(),
   cost_price: z.number().int().nonnegative(),
   stock: z.number().int().nonnegative(),
@@ -45,4 +45,12 @@ export const productPayloadSchema = z.object({
 
 export const syncProductsRequestSchema = z.object({
   products: z.array(productPayloadSchema).min(1).max(50),
+});
+
+export const storeProfilePayloadSchema = z.object({
+  store_name: z.string().trim().min(1).max(80),
+  business_type: z.string().trim().min(1).max(60),
+  address: z.string().trim().max(200).default(''),
+  tax_rate_percent: z.number().int().min(0).max(100),
+  updated_at: z.string().min(1),
 });

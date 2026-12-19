@@ -9,7 +9,12 @@ export async function GET(request: Request) {
 
   const { userId, supabase } = auth.context;
 
-  const [productsRes, transactionsRes, itemsRes] = await Promise.all([
+  const [profileRes, productsRes, transactionsRes, itemsRes] = await Promise.all([
+    supabase
+      .from('store_profiles')
+      .select('store_name, business_type, address, tax_rate_percent, updated_at')
+      .eq('owner_id', userId)
+      .maybeSingle(),
     supabase
       .from('products')
       .select('id, name, category, sell_price, cost_price, stock, is_deleted, updated_at')
@@ -30,11 +35,17 @@ export async function GET(request: Request) {
       .eq('owner_id', userId),
   ]);
 
-  if (productsRes.error || transactionsRes.error || itemsRes.error) {
+  if (
+    profileRes.error ||
+    productsRes.error ||
+    transactionsRes.error ||
+    itemsRes.error
+  ) {
     return NextResponse.json(
       {
         error: 'Failed to load backup snapshot',
         details:
+          profileRes.error?.message ??
           productsRes.error?.message ??
           transactionsRes.error?.message ??
           itemsRes.error?.message,
@@ -59,6 +70,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     exportedAt: new Date().toISOString(),
+    storeProfile: profileRes.data ?? null,
     products: productsRes.data ?? [],
     transactions,
   });
