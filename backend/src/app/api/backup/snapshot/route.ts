@@ -43,6 +43,7 @@ export async function GET(request: Request) {
         .select('id, name, category, sell_price, cost_price, stock, is_deleted, updated_at')
         .eq('owner_id', userId)
         .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(from, to);
       return { data: res.data as Record<string, unknown>[] | null, error: res.error };
     }),
@@ -54,6 +55,7 @@ export async function GET(request: Request) {
         )
         .eq('owner_id', userId)
         .order('created_at', { ascending: false })
+        .order('client_uuid', { ascending: false })
         .range(from, to);
       return { data: res.data as Record<string, unknown>[] | null, error: res.error };
     }),

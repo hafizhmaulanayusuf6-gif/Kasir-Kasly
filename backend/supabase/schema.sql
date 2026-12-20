@@ -51,8 +51,7 @@ CREATE TABLE IF NOT EXISTS public.transactions (
   synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Hapus unique constraint duplikat dari schema lama (client_uuid sudah PRIMARY KEY)
-ALTER TABLE public.transactions DROP CONSTRAINT IF EXISTS transactions_client_uuid_unique;
+-- (Biarkan constraint UNIQUE lama bila sudah ada di DB live agar tidak mengganggu FK eksisting.)
 
 -- 4. Tabel Item Transaksi (Menyimpan snapshot unit_cost_price & unit_sell_price)
 CREATE TABLE IF NOT EXISTS public.transaction_items (
@@ -122,6 +121,7 @@ CREATE OR REPLACE FUNCTION public.sync_transactions_batch(p_transactions jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
+SET search_path = public
 AS $$
 DECLARE
   v_owner_id UUID := auth.uid();
