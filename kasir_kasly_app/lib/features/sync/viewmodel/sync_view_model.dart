@@ -68,10 +68,19 @@ class SyncState {
 
 class SyncViewModel extends Notifier<SyncState> {
   StreamSubscription<bool>? _connectivitySub;
+  bool _disposed = false;
+  bool _syncInFlight = false;
+  bool _pendingResync = false;
 
   @override
   SyncState build() {
-    ref.onDispose(() => _connectivitySub?.cancel());
+    _disposed = false;
+    _syncInFlight = false;
+    _pendingResync = false;
+    ref.onDispose(() {
+      _disposed = true;
+      _connectivitySub?.cancel();
+    });
     Future.microtask(_initialize);
     return const SyncState();
   }
@@ -85,6 +94,7 @@ class SyncViewModel extends Notifier<SyncState> {
       final online = await _connectivity.isOnline();
       final session = await _repo.getStoredSession();
       final pending = await _repo.getPendingOutboxCount();
+      if (_disposed) return;
       state = state.copyWith(
         isOnline: online,
         session: session,
@@ -93,9 +103,10 @@ class SyncViewModel extends Notifier<SyncState> {
 
       _connectivitySub?.cancel();
       _connectivitySub = _connectivity.onStatusChanged.listen((nowOnline) {
+        if (_disposed) return;
         state = state.copyWith(isOnline: nowOnline);
         if (nowOnline && state.isSignedIn && state.pendingCount > 0) {
-          syncNow(manualTrigger: false);
+          unawaited(syncNow(manualTrigger: false));
         }
       });
 
@@ -104,6 +115,21 @@ class SyncViewModel extends Notifier<SyncState> {
       }
     } catch (_) {
       // Never block offline app startup on connectivity/storage init errors.
+    }
+  }
+
+  /// Fire-and-forget auto-sync triggered after local mutations (store setup,
+  /// profile edit, checkout, product save/delete). Safe offline and in tests.
+  Future<void> triggerBackgroundSync() async {
+    try {
+      if (_disposed) return;
+      if (_syncInFlight) {
+        _pendingResync = true;
+        return;
+      }
+      await syncNow(manualTrigger: false);
+    } catch (_) {
+      // Never block or fail local offline-first writes.
     }
   }
 
@@ -170,47 +196,61 @@ class SyncViewModel extends Notifier<SyncState> {
   }
 
   Future<bool> syncNow({bool manualTrigger = true, DateTime? now}) async {
-    if (state.isSyncing) return false;
+    if (_disposed || _syncInFlight || state.isSyncing) return false;
+    _syncInFlight = true;
+    var succeeded = false;
 
-    final online = await _connectivity.isOnline();
-    state = state.copyWith(isOnline: online);
-    if (!online) {
-      if (manualTrigger) {
-        state = state.copyWith(
-          errorMessage: 'Perangkat sedang offline. Data aman di SQLite lokal.',
-        );
-      }
-      return false;
-    }
-
-    if (!state.isSignedIn) {
-      if (manualTrigger) {
-        state = state.copyWith(
-          errorMessage: 'Login akun Supabase dulu untuk backup ke cloud.',
-        );
-      }
-      return false;
-    }
-
-    state = state.copyWith(isSyncing: true, clearError: true);
     try {
+      final online = await _connectivity.isOnline();
+      if (_disposed) return false;
+      state = state.copyWith(isOnline: online);
+      if (!online) {
+        if (manualTrigger) {
+          state = state.copyWith(
+            errorMessage: 'Perangkat sedang offline. Data aman di SQLite lokal.',
+          );
+        }
+        return false;
+      }
+
+      var session = state.session;
+      if (session == null) {
+        session = await _repo.getStoredSession();
+        if (_disposed) return false;
+        if (session != null) {
+          state = state.copyWith(session: session);
+        }
+      }
+
+      if (session == null) {
+        if (manualTrigger) {
+          state = state.copyWith(
+            errorMessage: 'Login akun Supabase dulu untuk backup ke cloud.',
+          );
+        }
+        return false;
+      }
+
+      state = state.copyWith(isSyncing: true, clearError: true);
       final result = await _repo.syncPendingOutbox(
         manualTrigger: manualTrigger,
         now: now,
       );
+      if (_disposed) return true;
       state = state.copyWith(
         isSyncing: false,
         pendingCount: result.remainingPending,
         lastSyncedAt: now ?? DateTime.now(),
-        statusMessage: result.totalProcessed > 0
-            ? 'Backup selesai (${result.syncedTransactions} transaksi, ${result.syncedProducts} produk).'
-            : 'Semua data lokal sudah tersinkronisasi.',
+        statusMessage: _formatSyncSummary(result),
       );
       ref.invalidate(pendingOutboxCountProvider);
       ref.invalidate(transactionReportViewModelProvider);
+      succeeded = true;
       return true;
     } catch (e) {
+      if (_disposed) return false;
       final pending = await _repo.getPendingOutboxCount();
+      if (_disposed) return false;
       state = state.copyWith(
         isSyncing: false,
         pendingCount: pending,
@@ -218,13 +258,38 @@ class SyncViewModel extends Notifier<SyncState> {
       );
       ref.invalidate(pendingOutboxCountProvider);
       return false;
+    } finally {
+      _syncInFlight = false;
+      if (_pendingResync && succeeded && !_disposed) {
+        _pendingResync = false;
+        unawaited(triggerBackgroundSync());
+      } else {
+        _pendingResync = false;
+      }
     }
   }
 
+  String _formatSyncSummary(SyncBatchResult result) {
+    if (result.totalProcessed <= 0) {
+      return 'Semua data lokal sudah tersinkronisasi.';
+    }
+    final parts = <String>[
+      if (result.syncedProfile) 'profil toko',
+      if (result.syncedProducts > 0) '${result.syncedProducts} produk',
+      if (result.syncedTransactions > 0)
+        '${result.syncedTransactions} transaksi',
+    ];
+    if (parts.isEmpty) {
+      return 'Semua data lokal sudah tersinkronisasi.';
+    }
+    return 'Backup selesai (${parts.join(', ')}).';
+  }
+
   Future<bool> restoreFromCloud() async {
-    if (state.isRestoring) return false;
+    if (_disposed || state.isRestoring) return false;
 
     final online = await _connectivity.isOnline();
+    if (_disposed) return false;
     state = state.copyWith(isOnline: online);
     if (!online) {
       state = state.copyWith(
@@ -232,7 +297,16 @@ class SyncViewModel extends Notifier<SyncState> {
       );
       return false;
     }
-    if (!state.isSignedIn) {
+
+    var session = state.session;
+    if (session == null) {
+      session = await _repo.getStoredSession();
+      if (_disposed) return false;
+      if (session != null) {
+        state = state.copyWith(session: session);
+      }
+    }
+    if (session == null) {
       state = state.copyWith(
         errorMessage: 'Login akun Supabase dulu untuk memulihkan data cloud.',
       );
@@ -242,6 +316,7 @@ class SyncViewModel extends Notifier<SyncState> {
     state = state.copyWith(isRestoring: true, clearError: true);
     try {
       final result = await _repo.restoreFromCloud();
+      if (_disposed) return true;
       if (result.restoredProfile != null) {
         ref
             .read(startupViewModelProvider.notifier)
@@ -259,6 +334,7 @@ class SyncViewModel extends Notifier<SyncState> {
       ref.invalidate(pendingOutboxCountProvider);
       return true;
     } catch (e) {
+      if (_disposed) return false;
       state = state.copyWith(
         isRestoring: false,
         errorMessage: 'Gagal pulihkan: ${friendlyErrorMessage(e)}',

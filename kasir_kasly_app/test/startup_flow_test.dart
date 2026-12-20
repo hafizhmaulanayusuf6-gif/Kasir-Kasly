@@ -321,6 +321,106 @@ void main() {
       expect(find.text('Kabel USB-C 2m'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'signed-in StoreSetup automatically triggers cloud backup in background',
+    (WidgetTester tester) async {
+      final profileRepo = FakeStoreProfileRepository();
+      final productRepo = FakeProductRepository([]);
+      final txRepo = FakeTransactionRepository(productRepo);
+      final syncRepo = FakeSyncRepository();
+      final connectivity = FakeConnectivityMonitor(true);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            storeProfileRepositoryProvider.overrideWithValue(profileRepo),
+            productRepositoryProvider.overrideWithValue(productRepo),
+            transactionRepositoryProvider.overrideWithValue(txRepo),
+            syncRepositoryProvider.overrideWithValue(syncRepo),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+          ],
+          child: const KasirKaslyApp(minSplashDuration: Duration.zero),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sign in as account with no store profile on cloud yet -> StoreSetup
+      await tester.enterText(
+        find.byKey(const Key('welcome_email_field')),
+        'baru@warung.id',
+      );
+      await tester.enterText(
+        find.byKey(const Key('welcome_password_field')),
+        'rahasia123',
+      );
+      await tester.tap(find.byKey(const Key('welcome_auth_submit_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Siapkan Profil Toko Anda'), findsOneWidget);
+      expect(syncRepo.syncCalls, 0);
+
+      await tester.enterText(
+        find.byKey(const Key('setup_store_name_field')),
+        'Warung Cloud Baru',
+      );
+      final submitBtn = find.byKey(const Key('setup_submit_btn'));
+      await tester.ensureVisible(submitBtn);
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+
+      // Profile saved locally, POS opens, and background cloud sync fired
+      expect(find.byKey(const Key('pos_search_field')), findsOneWidget);
+      expect(profileRepo.current?.storeName, 'Warung Cloud Baru');
+      expect(syncRepo.syncCalls, greaterThanOrEqualTo(1));
+    },
+  );
+
+  testWidgets(
+    'cloud restore failure on login stays on WelcomeAuth instead of forcing StoreSetup',
+    (WidgetTester tester) async {
+      final profileRepo = FakeStoreProfileRepository();
+      final productRepo = FakeProductRepository([]);
+      final txRepo = FakeTransactionRepository(productRepo);
+      final syncRepo = _FailingRestoreSyncRepository();
+      final connectivity = FakeConnectivityMonitor(true);
+      addTearDown(connectivity.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            storeProfileRepositoryProvider.overrideWithValue(profileRepo),
+            productRepositoryProvider.overrideWithValue(productRepo),
+            transactionRepositoryProvider.overrideWithValue(txRepo),
+            syncRepositoryProvider.overrideWithValue(syncRepo),
+            connectivityMonitorProvider.overrideWithValue(connectivity),
+          ],
+          child: const KasirKaslyApp(minSplashDuration: Duration.zero),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('welcome_email_field')),
+        'owner@butik.id',
+      );
+      await tester.enterText(
+        find.byKey(const Key('welcome_password_field')),
+        'rahasia123',
+      );
+      await tester.tap(find.byKey(const Key('welcome_auth_submit_btn')));
+      await tester.pumpAndSettle();
+
+      // Must NOT jump to StoreSetup when cloud restore failed
+      expect(find.text('Siapkan Profil Toko Anda'), findsNothing);
+      expect(find.text('Selamat Datang di Kasir Kasly'), findsOneWidget);
+      expect(
+        find.textContaining('gagal memuat profil toko dari cloud'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _RestoringSyncRepository extends FakeSyncRepository {
@@ -338,6 +438,14 @@ class _RestoringSyncRepository extends FakeSyncRepository {
       restoredProducts: 4,
       restoredTransactions: 2,
     );
+  }
+}
+
+class _FailingRestoreSyncRepository extends FakeSyncRepository {
+  @override
+  Future<RestoreResult> restoreFromCloud() async {
+    restoreCalls++;
+    throw StateError('Koneksi internet bermasalah. Coba lagi.');
   }
 }
 

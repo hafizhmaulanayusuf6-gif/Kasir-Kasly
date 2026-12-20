@@ -15,6 +15,25 @@ class TransactionSyncResponse {
   Set<String> get completedUuids => {...syncedUuids, ...skippedUuids};
 }
 
+class BatchSyncResponse {
+  const BatchSyncResponse({
+    this.syncedProfile = false,
+    this.syncedProductIds = const [],
+    this.syncedTransactionUuids = const [],
+    this.skippedTransactionUuids = const [],
+  });
+
+  final bool syncedProfile;
+  final List<String> syncedProductIds;
+  final List<String> syncedTransactionUuids;
+  final List<String> skippedTransactionUuids;
+
+  Set<String> get completedTransactionUuids => {
+        ...syncedTransactionUuids,
+        ...skippedTransactionUuids,
+      };
+}
+
 class CloudBackupSnapshot {
   const CloudBackupSnapshot({
     this.storeProfile,
@@ -33,6 +52,11 @@ abstract class SyncRemoteSource {
   );
   Future<List<String>> syncProducts(List<Map<String, Object?>> products);
   Future<void> syncStoreProfile(Map<String, Object?> profile);
+  Future<BatchSyncResponse> syncBatch({
+    Map<String, Object?>? storeProfile,
+    List<Map<String, Object?>> products = const [],
+    List<Map<String, Object?>> transactions = const [],
+  });
   Future<CloudBackupSnapshot> fetchBackupSnapshot();
 }
 
@@ -71,6 +95,29 @@ class VercelSyncRemoteSource implements SyncRemoteSource {
     await _apiClient.dio.post<Map<String, dynamic>>(
       '/api/sync/profile',
       data: profile,
+    );
+  }
+
+  @override
+  Future<BatchSyncResponse> syncBatch({
+    Map<String, Object?>? storeProfile,
+    List<Map<String, Object?>> products = const [],
+    List<Map<String, Object?>> transactions = const [],
+  }) async {
+    final response = await _apiClient.dio.post<Map<String, dynamic>>(
+      '/api/sync/batch',
+      data: {
+        'storeProfile': ?storeProfile,
+        if (products.isNotEmpty) 'products': products,
+        if (transactions.isNotEmpty) 'transactions': transactions,
+      },
+    );
+    final body = response.data ?? const {};
+    return BatchSyncResponse(
+      syncedProfile: body['syncedProfile'] == true,
+      syncedProductIds: _stringList(body['syncedProductIds']),
+      syncedTransactionUuids: _stringList(body['syncedTransactionUuids']),
+      skippedTransactionUuids: _stringList(body['skippedTransactionUuids']),
     );
   }
 

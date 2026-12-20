@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { getSupabaseEnv } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
 
 export async function GET() {
+  const t0 = performance.now();
   const env = getSupabaseEnv();
   let supabaseReachable = false;
   let supabaseStatus: number | null = null;
@@ -24,7 +26,7 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     status: 'ok',
     service: 'kasir-kasly-backend',
     supabaseConfigured: Boolean(env),
@@ -33,4 +35,9 @@ export async function GET() {
     supabaseErrorCode,
     timestamp: new Date().toISOString(),
   });
+  response.headers.set(
+    'Server-Timing',
+    `supabase;dur=${Math.max(0, Math.round(performance.now() - t0))}`,
+  );
+  return response;
 }

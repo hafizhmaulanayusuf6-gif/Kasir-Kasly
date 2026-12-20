@@ -68,11 +68,35 @@ void main() {
     expect(find.text('Keranjang & Checkout'), findsOneWidget);
     expect(find.text('Rp 13.200'), findsOneWidget); // 12.000 + 10% pajak
 
+    // Uji validasi uang kurang menonaktifkan tombol Bayar & Simpan
+    await tester.enterText(
+      find.byKey(const Key('checkout_cash_received_field')),
+      '10000',
+    );
+    await tester.pump();
+    expect(find.text('Uang kurang'), findsOneWidget);
+    expect(find.text('Rp 3.200'), findsOneWidget);
+    final disabledBtn = tester.widget<ElevatedButton>(
+      find.byKey(const Key('checkout_submit_btn')),
+    );
+    expect(disabledBtn.onPressed, isNull);
+
+    // Pilih chip cepat Rp 50.000 -> Kembalian Rp 36.800 & tombol aktif kembali
+    final chip50k = find.byKey(const Key('cash_preset_50000'));
+    await tester.ensureVisible(chip50k);
+    await tester.tap(chip50k);
+    await tester.pump();
+    expect(find.text('Kembalian'), findsOneWidget);
+    expect(find.text('Rp 36.800'), findsOneWidget);
+
     // Bayar & Simpan
-    await tester.tap(find.byKey(const Key('checkout_submit_btn')));
+    final submitBtn = find.byKey(const Key('checkout_submit_btn'));
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
     await tester.pumpAndSettle();
 
     expect(txRepo.savedTransactions.length, 1);
+    expect(find.textContaining('Kembalian Rp 36.800'), findsOneWidget);
     expect(find.text('1 item di keranjang'), findsNothing);
     expect(
       productRepo.snapshot.firstWhere((p) => p.id == 'seed-pisang').stock,

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { storeProfilePayloadSchema } from '@/lib/schemas';
-import { authenticateRequest } from '@/lib/supabase';
+import { authenticateRequest, withServerTiming } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
 
 export async function POST(request: Request) {
   const auth = await authenticateRequest(request);
@@ -23,8 +24,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const { userId, supabase } = auth.context;
+  const { userId, supabase, authMs } = auth.context;
   const p = parsed.data;
+  const dbStart = performance.now();
 
   const { error } = await supabase.from('store_profiles').upsert(
     {
@@ -38,12 +40,17 @@ export async function POST(request: Request) {
     { onConflict: 'owner_id' },
   );
 
+  const dbMs = performance.now() - dbStart;
   if (error) {
-    return NextResponse.json(
-      { error: 'Failed to sync store profile', details: error.message },
-      { status: 500 },
+    return withServerTiming(
+      NextResponse.json(
+        { error: 'Failed to sync store profile', details: error.message },
+        { status: 500 },
+      ),
+      authMs,
+      dbMs,
     );
   }
 
-  return NextResponse.json({ synced: true });
+  return withServerTiming(NextResponse.json({ synced: true }), authMs, dbMs);
 }

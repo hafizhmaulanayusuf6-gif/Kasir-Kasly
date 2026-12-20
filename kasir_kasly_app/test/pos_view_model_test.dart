@@ -331,4 +331,50 @@ void main() {
     expect(container.read(posViewModelProvider).cart, isEmpty);
     expect(txRepo.savedTransactions.length, 1);
   });
+
+  test(
+      'kalkulator kembalian CASH: uang pas, uang lebih, tolak uang kurang, reset saat EWALLET',
+      () async {
+    final vm = container.read(posViewModelProvider.notifier);
+    await vm.loadProducts();
+
+    // 1x Matcha Latte = 22.000 + 10% pajak = 24.200
+    vm.addToCart(matcha);
+    var state = container.read(posViewModelProvider);
+    expect(state.total, 24200);
+    expect(state.cashReceived, isNull);
+    expect(state.effectiveCashReceived, 24200);
+    expect(state.cashChange, 0);
+    expect(state.isCashInsufficient, isFalse);
+
+    // Uang kurang -> ditolak saat checkout
+    vm.setCashReceived(20000);
+    state = container.read(posViewModelProvider);
+    expect(state.isCashInsufficient, isTrue);
+    expect(state.cashChange, -4200);
+    final blockedTx = await vm.checkout(now: now);
+    expect(blockedTx, isNull);
+    expect(container.read(posViewModelProvider).errorMessage,
+        contains('Rp 4.200'));
+    expect(txRepo.savedTransactions, isEmpty);
+
+    // Uang lebih -> kembalian tepat
+    vm.setCashReceived(50000);
+    state = container.read(posViewModelProvider);
+    expect(state.isCashInsufficient, isFalse);
+    expect(state.cashChange, 25800);
+
+    // Ganti ke EWALLET -> cashReceived otomatis direset
+    vm.setPaymentMethod(PaymentMethod.ewallet);
+    expect(container.read(posViewModelProvider).cashReceived, isNull);
+    expect(container.read(posViewModelProvider).isCashInsufficient, isFalse);
+
+    // Kembali ke CASH & checkout dengan uang lebih -> reset setelah sukses
+    vm.setPaymentMethod(PaymentMethod.cash);
+    vm.setCashReceived(50000);
+    final okTx = await vm.checkout(now: now);
+    expect(okTx, isNotNull);
+    expect(container.read(posViewModelProvider).cashReceived, isNull);
+    expect(txRepo.savedTransactions.length, 1);
+  });
 }
