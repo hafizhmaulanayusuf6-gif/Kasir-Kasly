@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/uuid_generator.dart';
 import '../../../data/models/product_model.dart';
 import '../../../data/repositories/product_repository.dart';
 import '../../../data/repositories/transaction_repository.dart';
+import '../../sync/viewmodel/sync_view_model.dart';
 
 class ProductState {
   const ProductState({
@@ -113,6 +116,7 @@ class ProductViewModel extends Notifier<ProductState> {
       await _repo.saveProduct(product);
       await loadProducts();
       ref.invalidate(pendingOutboxCountProvider);
+      unawaited(ref.read(syncViewModelProvider.notifier).triggerBackgroundSync());
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Gagal menyimpan produk: $e');
@@ -125,6 +129,7 @@ class ProductViewModel extends Notifier<ProductState> {
       await _repo.deleteProduct(productId);
       await loadProducts();
       ref.invalidate(pendingOutboxCountProvider);
+      unawaited(ref.read(syncViewModelProvider.notifier).triggerBackgroundSync());
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Gagal menghapus produk: $e');

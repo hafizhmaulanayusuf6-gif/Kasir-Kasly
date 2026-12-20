@@ -121,105 +121,106 @@ class LocalCloudSyncRepository implements SyncRepository {
       throw StateError('Silakan login akun Supabase dulu untuk backup cloud.');
     }
 
+    final outboxLists = await Future.wait([
+      outboxDao.getDueItems(
+        entityType: 'store_profile',
+        limit: maxBatchSize,
+        now: now,
+        ignoreBackoff: manualTrigger,
+      ),
+      outboxDao.getDueItems(
+        entityType: 'product',
+        limit: maxBatchSize,
+        now: now,
+        ignoreBackoff: manualTrigger,
+      ),
+      outboxDao.getDueItems(
+        entityType: 'transaction',
+        limit: maxBatchSize,
+        now: now,
+        ignoreBackoff: manualTrigger,
+      ),
+    ]);
+
+    final profileOutbox = outboxLists[0];
+    final productOutbox = outboxLists[1];
+    final txOutbox = outboxLists[2];
+
+    if (profileOutbox.isEmpty && productOutbox.isEmpty && txOutbox.isEmpty) {
+      final remaining = await outboxDao.countPending();
+      return SyncBatchResult(remainingPending: remaining);
+    }
+
+    final latestProfilePayload = profileOutbox.isNotEmpty
+        ? Map<String, Object?>.from(
+            jsonDecode(profileOutbox.last.payloadJson) as Map,
+          )
+        : null;
+
+    final latestProductById = <String, Map<String, Object?>>{};
+    for (final item in productOutbox) {
+      latestProductById[item.entityId] = Map<String, Object?>.from(
+        jsonDecode(item.payloadJson) as Map,
+      );
+    }
+
+    final txPayloads = txOutbox
+        .map(
+          (item) => Map<String, Object?>.from(
+            jsonDecode(item.payloadJson) as Map,
+          ),
+        )
+        .toList();
+
     var syncedProfile = false;
     var syncedProducts = 0;
     var syncedTransactions = 0;
     var skippedTransactions = 0;
 
-    // 1. Sync pending store profile (latest entry wins).
-    final profileOutbox = await outboxDao.getDueItems(
-      entityType: 'store_profile',
-      limit: maxBatchSize,
-      now: now,
-      ignoreBackoff: manualTrigger,
-    );
-    if (profileOutbox.isNotEmpty) {
-      final latestPayload = Map<String, Object?>.from(
-        jsonDecode(profileOutbox.last.payloadJson) as Map,
+    try {
+      // Single HTTP POST combining profile + products + transactions.
+      final res = await syncSource.syncBatch(
+        storeProfile: latestProfilePayload,
+        products: latestProductById.values.toList(),
+        transactions: txPayloads,
       );
-      try {
-        await syncSource.syncStoreProfile(latestPayload);
-        await outboxDao.deleteByIds(profileOutbox.map((o) => o.id).toList());
+
+      final doneOutboxIds = <String>[];
+      if (res.syncedProfile && profileOutbox.isNotEmpty) {
+        doneOutboxIds.addAll(profileOutbox.map((o) => o.id));
         syncedProfile = true;
-      } catch (e) {
-        await outboxDao.markFailed(
-          items: profileOutbox,
-          errorMessage: e.toString(),
-          now: now,
+      }
+
+      if (res.syncedProductIds.isNotEmpty && productOutbox.isNotEmpty) {
+        final syncedProductSet = res.syncedProductIds.toSet();
+        doneOutboxIds.addAll(
+          productOutbox
+              .where((o) => syncedProductSet.contains(o.entityId))
+              .map((o) => o.id),
         );
-        rethrow;
-      }
-    }
-
-    // 2. Sync pending products in batches of <= 25 (deduped by entityId, latest wins).
-    final productOutbox = await outboxDao.getDueItems(
-      entityType: 'product',
-      limit: maxBatchSize,
-      now: now,
-      ignoreBackoff: manualTrigger,
-    );
-    if (productOutbox.isNotEmpty) {
-      final latestById = <String, Map<String, Object?>>{};
-      for (final item in productOutbox) {
-        final decoded =
-            Map<String, Object?>.from(jsonDecode(item.payloadJson) as Map);
-        latestById[item.entityId] = decoded;
+        syncedProducts = res.syncedProductIds.length;
       }
 
-      try {
-        final syncedIds =
-            await syncSource.syncProducts(latestById.values.toList());
-        final syncedSet = syncedIds.toSet();
-        final doneOutboxIds = productOutbox
-            .where((o) => syncedSet.contains(o.entityId))
-            .map((o) => o.id)
-            .toList();
-        await outboxDao.deleteByIds(doneOutboxIds);
-        syncedProducts = syncedIds.length;
-      } catch (e) {
-        await outboxDao.markFailed(
-          items: productOutbox,
-          errorMessage: e.toString(),
-          now: now,
+      final completedTxUuids = res.completedTransactionUuids;
+      if (completedTxUuids.isNotEmpty && txOutbox.isNotEmpty) {
+        doneOutboxIds.addAll(
+          txOutbox
+              .where((o) => completedTxUuids.contains(o.entityId))
+              .map((o) => o.id),
         );
-        rethrow;
+        await transactionDao.markTransactionsSynced(completedTxUuids.toList());
+        syncedTransactions = res.syncedTransactionUuids.length;
+        skippedTransactions = res.skippedTransactionUuids.length;
       }
-    }
 
-    // 3. Sync pending transactions in batches of <= 25 (idempotent via client_uuid).
-    final txOutbox = await outboxDao.getDueItems(
-      entityType: 'transaction',
-      limit: maxBatchSize,
-      now: now,
-      ignoreBackoff: manualTrigger,
-    );
-    if (txOutbox.isNotEmpty) {
-      final payloads = txOutbox
-          .map(
-            (item) =>
-                Map<String, Object?>.from(jsonDecode(item.payloadJson) as Map),
-          )
-          .toList();
-
-      try {
-        final res = await syncSource.syncTransactions(payloads);
-        final completedUuids = res.completedUuids;
-        final doneOutboxIds = txOutbox
-            .where((o) => completedUuids.contains(o.entityId))
-            .map((o) => o.id)
-            .toList();
-        await outboxDao.deleteByIds(doneOutboxIds);
-        await transactionDao.markTransactionsSynced(completedUuids.toList());
-        syncedTransactions = res.syncedUuids.length;
-        skippedTransactions = res.skippedUuids.length;
-      } catch (e) {
-        await outboxDao.markFailed(
-          items: txOutbox,
-          errorMessage: e.toString(),
-          now: now,
-        );
-        rethrow;
-      }
+      await outboxDao.deleteByIds(doneOutboxIds);
+    } catch (e) {
+      await outboxDao.markFailed(
+        items: [...profileOutbox, ...productOutbox, ...txOutbox],
+        errorMessage: e.toString(),
+        now: now,
+      );
+      rethrow;
     }
 
     final remaining = await outboxDao.countPending();

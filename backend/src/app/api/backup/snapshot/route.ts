@@ -1,77 +1,94 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequest } from '@/lib/supabase';
+import { authenticateRequest, withServerTiming } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
+
+const PAGE_SIZE = 1000;
+
+async function fetchAllPages<T>(
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<{ data: T[]; errorMessage: string | null }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1);
+    if (error) return { data: [], errorMessage: error.message };
+    const chunk = data ?? [];
+    rows.push(...chunk);
+    if (chunk.length < PAGE_SIZE) break;
+  }
+  return { data: rows, errorMessage: null };
+}
 
 export async function GET(request: Request) {
   const auth = await authenticateRequest(request);
   if (!auth.ok) return auth.response;
 
-  const { userId, supabase } = auth.context;
+  const { userId, supabase, authMs } = auth.context;
+  const dbStart = performance.now();
 
-  const [profileRes, productsRes, transactionsRes, itemsRes] = await Promise.all([
+  // 3 parallel queries (transactions + items embedded join) with >1,000-row range safety.
+  const [profileRes, productsRes, transactionsRes] = await Promise.all([
     supabase
       .from('store_profiles')
       .select('store_name, business_type, address, tax_rate_percent, updated_at')
       .eq('owner_id', userId)
       .maybeSingle(),
-    supabase
-      .from('products')
-      .select('id, name, category, sell_price, cost_price, stock, is_deleted, updated_at')
-      .eq('owner_id', userId)
-      .order('updated_at', { ascending: false }),
-    supabase
-      .from('transactions')
-      .select(
-        'client_uuid, receipt_code, customer_name, payment_method, subtotal, discount, tax, total, total_cogs, gross_profit, net_profit, created_at',
-      )
-      .eq('owner_id', userId)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('transaction_items')
-      .select(
-        'id, transaction_uuid, product_id, product_name_snapshot, qty, unit_sell_price, unit_cost_price',
-      )
-      .eq('owner_id', userId),
+    fetchAllPages<Record<string, unknown>>(async (from, to) => {
+      const res = await supabase
+        .from('products')
+        .select('id, name, category, sell_price, cost_price, stock, is_deleted, updated_at')
+        .eq('owner_id', userId)
+        .order('updated_at', { ascending: false })
+        .range(from, to);
+      return { data: res.data as Record<string, unknown>[] | null, error: res.error };
+    }),
+    fetchAllPages<Record<string, unknown>>(async (from, to) => {
+      const res = await supabase
+        .from('transactions')
+        .select(
+          'client_uuid, receipt_code, customer_name, payment_method, subtotal, discount, tax, total, total_cogs, gross_profit, net_profit, created_at, items:transaction_items(id, transaction_uuid, product_id, product_name_snapshot, qty, unit_sell_price, unit_cost_price)',
+        )
+        .eq('owner_id', userId)
+        .order('created_at', { ascending: false })
+        .range(from, to);
+      return { data: res.data as Record<string, unknown>[] | null, error: res.error };
+    }),
   ]);
 
-  if (
-    profileRes.error ||
-    productsRes.error ||
-    transactionsRes.error ||
-    itemsRes.error
-  ) {
-    return NextResponse.json(
-      {
-        error: 'Failed to load backup snapshot',
-        details:
-          profileRes.error?.message ??
-          productsRes.error?.message ??
-          transactionsRes.error?.message ??
-          itemsRes.error?.message,
-      },
-      { status: 500 },
+  const dbMs = performance.now() - dbStart;
+  const errorDetails =
+    profileRes.error?.message ??
+    productsRes.errorMessage ??
+    transactionsRes.errorMessage;
+  if (errorDetails) {
+    return withServerTiming(
+      NextResponse.json(
+        { error: 'Failed to load backup snapshot', details: errorDetails },
+        { status: 500 },
+      ),
+      authMs,
+      dbMs,
     );
   }
 
-  const itemsByTx = new Map<string, Array<Record<string, unknown>>>();
-  for (const item of itemsRes.data ?? []) {
-    const key = String(item.transaction_uuid);
-    const list = itemsByTx.get(key) ?? [];
-    list.push(item);
-    itemsByTx.set(key, list);
-  }
-
-  const transactions = (transactionsRes.data ?? []).map((tx) => ({
+  const transactions = transactionsRes.data.map((tx) => ({
     ...tx,
     sync_status: 'synced',
-    items: itemsByTx.get(String(tx.client_uuid)) ?? [],
+    items: Array.isArray(tx.items) ? tx.items : [],
   }));
 
-  return NextResponse.json({
-    exportedAt: new Date().toISOString(),
-    storeProfile: profileRes.data ?? null,
-    products: productsRes.data ?? [],
-    transactions,
-  });
+  return withServerTiming(
+    NextResponse.json({
+      exportedAt: new Date().toISOString(),
+      storeProfile: profileRes.data ?? null,
+      products: productsRes.data,
+      transactions,
+    }),
+    authMs,
+    dbMs,
+  );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/error_formatter.dart';
@@ -117,15 +119,23 @@ class StartupViewModel extends Notifier<StartupState> {
       await _syncRepo.signIn(email: trimmedEmail, password: password);
       ref.invalidate(syncViewModelProvider);
 
-      // Try restoring existing store profile & catalog for returning UMKM owners.
-      StoreProfileModel? restoredProfile;
+      // Restore existing store profile & catalog for returning UMKM owners.
+      // Never swallow network/server errors: silently falling through to
+      // StoreSetupScreen would trick an existing owner into recreating (and
+      // overwriting) their cloud store profile.
+      final RestoreResult restored;
       try {
-        final restored = await _syncRepo.restoreFromCloud();
-        restoredProfile = restored.restoredProfile;
-      } catch (_) {
-        // Proceed to local setup if cloud restore fails or account has no backup yet.
+        restored = await _syncRepo.restoreFromCloud();
+      } catch (e) {
+        state = state.copyWith(
+          isBusy: false,
+          errorMessage:
+              'Login berhasil, tetapi gagal memuat profil toko dari cloud: ${friendlyErrorMessage(e)}',
+        );
+        return false;
       }
 
+      final restoredProfile = restored.restoredProfile;
       if (restoredProfile != null) {
         final completed = restoredProfile.copyWith(isSetupCompleted: true);
         state = state.copyWith(
@@ -235,6 +245,7 @@ class StartupViewModel extends Notifier<StartupState> {
         isBusy: false,
       );
       _refreshBusinessProviders();
+      unawaited(ref.read(syncViewModelProvider.notifier).triggerBackgroundSync());
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -270,6 +281,7 @@ class StartupViewModel extends Notifier<StartupState> {
       await _profileRepo.saveProfile(updated);
       state = state.copyWith(profile: updated, isBusy: false);
       ref.invalidate(pendingOutboxCountProvider);
+      unawaited(ref.read(syncViewModelProvider.notifier).triggerBackgroundSync());
       return true;
     } catch (e) {
       state = state.copyWith(

@@ -54,3 +54,19 @@ export const storeProfilePayloadSchema = z.object({
   tax_rate_percent: z.number().int().min(0).max(100),
   updated_at: z.string().min(1),
 });
+
+export const syncBatchRequestSchema = z
+  .object({
+    storeProfile: storeProfilePayloadSchema.optional(),
+    products: z.array(productPayloadSchema).max(50).optional(),
+    transactions: z.array(transactionPayloadSchema).max(25).optional(),
+  })
+  .refine(
+    (data) =>
+      Boolean(data.storeProfile) ||
+      Boolean(data.products && data.products.length > 0) ||
+      Boolean(data.transactions && data.transactions.length > 0),
+    { message: 'Batch payload must include at least one entity to sync' },
+  );
+
+export type TransactionPayload = z.infer<typeof transactionPayloadSchema>;

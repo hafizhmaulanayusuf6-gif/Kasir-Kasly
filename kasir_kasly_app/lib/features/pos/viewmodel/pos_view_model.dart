@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/uuid_generator.dart';
 import '../../../data/models/product_model.dart';
 import '../../../data/models/transaction_model.dart';
@@ -8,6 +11,7 @@ import '../../../data/repositories/transaction_repository.dart';
 import '../../finance/viewmodel/finance_report_view_model.dart';
 import '../../onboarding/viewmodel/startup_view_model.dart';
 import '../../products/viewmodel/product_view_model.dart';
+import '../../sync/viewmodel/sync_view_model.dart';
 import '../../transactions/viewmodel/transaction_report_view_model.dart';
 
 class CartItem {
@@ -35,6 +39,7 @@ class PosState {
     this.discount = 0,
     this.customerName = '',
     this.paymentMethod = PaymentMethod.cash,
+    this.cashReceived,
     this.isLoading = false,
     this.isSubmitting = false,
     this.errorMessage,
@@ -48,6 +53,7 @@ class PosState {
   final int discount;
   final String customerName;
   final PaymentMethod paymentMethod;
+  final int? cashReceived;
   final bool isLoading;
   final bool isSubmitting;
   final String? errorMessage;
@@ -73,6 +79,15 @@ class PosState {
 
   int get netProfit => grossProfit - (effectiveDiscount + tax);
 
+  int get effectiveCashReceived => cashReceived ?? total;
+
+  int get cashChange => effectiveCashReceived - total;
+
+  bool get isCashInsufficient =>
+      paymentMethod == PaymentMethod.cash &&
+      cashReceived != null &&
+      cashReceived! < total;
+
   PosState copyWith({
     List<ProductModel>? products,
     String? selectedCategory,
@@ -82,6 +97,8 @@ class PosState {
     int? discount,
     String? customerName,
     PaymentMethod? paymentMethod,
+    int? cashReceived,
+    bool clearCashReceived = false,
     bool? isLoading,
     bool? isSubmitting,
     String? errorMessage,
@@ -96,6 +113,8 @@ class PosState {
       discount: discount ?? this.discount,
       customerName: customerName ?? this.customerName,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      cashReceived:
+          clearCashReceived ? null : (cashReceived ?? this.cashReceived),
       isLoading: isLoading ?? this.isLoading,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -196,7 +215,22 @@ class PosViewModel extends Notifier<PosState> {
   }
 
   void setPaymentMethod(PaymentMethod method) {
-    state = state.copyWith(paymentMethod: method, clearError: true);
+    state = state.copyWith(
+      paymentMethod: method,
+      clearCashReceived: method == PaymentMethod.ewallet,
+      clearError: true,
+    );
+  }
+
+  void setCashReceived(int? amount) {
+    if (amount == null) {
+      state = state.copyWith(clearCashReceived: true, clearError: true);
+      return;
+    }
+    state = state.copyWith(
+      cashReceived: amount < 0 ? 0 : amount,
+      clearError: true,
+    );
   }
 
   void clearError() {
@@ -206,6 +240,15 @@ class PosViewModel extends Notifier<PosState> {
   Future<TransactionModel?> checkout({DateTime? now}) async {
     if (state.cart.isEmpty) {
       state = state.copyWith(errorMessage: 'Keranjang masih kosong.');
+      return null;
+    }
+
+    if (state.isCashInsufficient) {
+      final shortfall = state.total - state.cashReceived!;
+      state = state.copyWith(
+        errorMessage:
+            'Uang diterima kurang ${CurrencyFormatter.formatRupiah(shortfall)}.',
+      );
       return null;
     }
 
@@ -265,6 +308,7 @@ class PosViewModel extends Notifier<PosState> {
         discount: 0,
         customerName: '',
         paymentMethod: PaymentMethod.cash,
+        clearCashReceived: true,
         isSubmitting: false,
         clearError: true,
       );
@@ -274,6 +318,7 @@ class PosViewModel extends Notifier<PosState> {
       ref.invalidate(pendingOutboxCountProvider);
       ref.invalidate(transactionReportViewModelProvider);
       ref.invalidate(financeReportViewModelProvider);
+      unawaited(ref.read(syncViewModelProvider.notifier).triggerBackgroundSync());
       return tx;
     } catch (e) {
       state = state.copyWith(

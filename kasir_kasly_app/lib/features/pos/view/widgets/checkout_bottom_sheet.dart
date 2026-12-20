@@ -19,6 +19,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
 class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   late final TextEditingController _customerController;
   late final TextEditingController _discountController;
+  late final TextEditingController _cashReceivedController;
 
   @override
   void initState() {
@@ -28,27 +29,44 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     _discountController = TextEditingController(
       text: initial.discount > 0 ? '${initial.discount}' : '',
     );
+    _cashReceivedController = TextEditingController(
+      text: initial.cashReceived != null ? '${initial.cashReceived}' : '',
+    );
   }
 
   @override
   void dispose() {
     _customerController.dispose();
     _discountController.dispose();
+    _cashReceivedController.dispose();
     super.dispose();
   }
 
+  void _applyCashPreset(int amount) {
+    _cashReceivedController.text = '$amount';
+    _cashReceivedController.selection = TextSelection.collapsed(
+      offset: _cashReceivedController.text.length,
+    );
+    ref.read(posViewModelProvider.notifier).setCashReceived(amount);
+  }
+
   Future<void> _submitCheckout() async {
+    final before = ref.read(posViewModelProvider);
+    final change = before.paymentMethod == PaymentMethod.cash
+        ? before.cashChange
+        : 0;
     final tx = await ref.read(posViewModelProvider.notifier).checkout();
     if (!mounted) return;
     if (tx != null) {
       Navigator.of(context).pop();
+      final message = change > 0
+          ? 'Transaksi ${tx.receiptCode} tersimpan · Kembalian ${CurrencyFormatter.formatRupiah(change)}'
+          : 'Transaksi ${tx.receiptCode} tersimpan (${CurrencyFormatter.formatRupiah(tx.total)})';
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text(
-              'Transaksi ${tx.receiptCode} tersimpan (${CurrencyFormatter.formatRupiah(tx.total)})',
-            ),
+            content: Text(message),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -255,7 +273,12 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                                   child: InkWell(
                                     key: Key('payment_${method.code}'),
                                     borderRadius: BorderRadius.circular(12),
-                                    onTap: () => vm.setPaymentMethod(method),
+                                    onTap: () {
+                                      if (method == PaymentMethod.ewallet) {
+                                        _cashReceivedController.clear();
+                                      }
+                                      vm.setPaymentMethod(method);
+                                    },
                                     child: Container(
                                       height: 48,
                                       alignment: Alignment.center,
@@ -352,6 +375,17 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                             ],
                           ),
                         ),
+                        if (state.paymentMethod == PaymentMethod.cash) ...[
+                          const SizedBox(height: 14),
+                          _CashPaymentSection(
+                            controller: _cashReceivedController,
+                            state: state,
+                            onChanged: (raw) => vm.setCashReceived(
+                              raw.trim().isEmpty ? null : int.tryParse(raw),
+                            ),
+                            onPresetTap: _applyCashPreset,
+                          ),
+                        ],
                         if (state.errorMessage != null) ...[
                           const SizedBox(height: 10),
                           Text(
@@ -369,7 +403,9 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                           child: ElevatedButton(
                             key: const Key('checkout_submit_btn'),
                             onPressed:
-                                state.isSubmitting ? null : _submitCheckout,
+                                (state.isSubmitting || state.isCashInsufficient)
+                                    ? null
+                                    : _submitCheckout,
                             child: state.isSubmitting
                                 ? const SizedBox(
                                     width: 20,
@@ -502,6 +538,171 @@ class _StepperButton extends StatelessWidget {
           width: 32,
           height: 32,
           child: Icon(icon, size: 16, color: foreground),
+        ),
+      ),
+    );
+  }
+}
+
+class _CashPaymentSection extends StatelessWidget {
+  const _CashPaymentSection({
+    required this.controller,
+    required this.state,
+    required this.onChanged,
+    required this.onPresetTap,
+  });
+
+  final TextEditingController controller;
+  final PosState state;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<int> onPresetTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasInput = state.cashReceived != null;
+    final insufficient = state.isCashInsufficient;
+    final statusBg = insufficient
+        ? const Color(0xFFFEF2F2)
+        : AppColors.kpiMintBg;
+    final statusBorder = insufficient
+        ? const Color(0xFFFECACA)
+        : AppColors.kpiMintBorder;
+    final statusColor = insufficient ? AppColors.danger : AppColors.success;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Pembayaran Tunai',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          key: const Key('checkout_cash_received_field'),
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: onChanged,
+          decoration: const InputDecoration(
+            hintText: 'Uang pas',
+            prefixText: 'Rp ',
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _CashPresetChip(
+              key: const Key('cash_preset_exact'),
+              label: 'Uang Pas',
+              selected: state.cashReceived == state.total,
+              onTap: () => onPresetTap(state.total),
+            ),
+            for (final amount in const [20000, 50000, 100000])
+              _CashPresetChip(
+                key: Key('cash_preset_$amount'),
+                label: CurrencyFormatter.formatRupiah(amount),
+                selected: state.cashReceived == amount,
+                onTap: () => onPresetTap(amount),
+              ),
+          ],
+        ),
+        if (hasInput) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: statusBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: statusBorder),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  insufficient ? 'Uang kurang' : 'Kembalian',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    CurrencyFormatter.formatRupiah(
+                      insufficient
+                          ? state.total - state.cashReceived!
+                          : state.cashChange,
+                    ),
+                    key: const Key('checkout_cash_status_value'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTypography.headingFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                      fontFeatures: AppTypography.tabular,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _CashPresetChip extends StatelessWidget {
+  const _CashPresetChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.card,
+      shape: StadiumBorder(
+        side: selected
+            ? BorderSide.none
+            : const BorderSide(color: AppColors.borderSubtle),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? Colors.white : AppColors.textSecondary,
+                  fontFeatures: AppTypography.tabular,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { syncProductsRequestSchema } from '@/lib/schemas';
-import { authenticateRequest } from '@/lib/supabase';
+import { authenticateRequest, withServerTiming } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
 
 export async function POST(request: Request) {
   const auth = await authenticateRequest(request);
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { userId, supabase } = auth.context;
+  const { userId, supabase, authMs } = auth.context;
   const productRows = parsed.data.products.map((p) => ({
     owner_id: userId,
     id: p.id,
@@ -36,18 +37,28 @@ export async function POST(request: Request) {
     updated_at: p.updated_at,
   }));
 
+  const dbStart = performance.now();
   const { error } = await supabase
     .from('products')
     .upsert(productRows, { onConflict: 'owner_id,id' });
+  const dbMs = performance.now() - dbStart;
 
   if (error) {
-    return NextResponse.json(
-      { error: 'Failed to sync products', details: error.message },
-      { status: 500 },
+    return withServerTiming(
+      NextResponse.json(
+        { error: 'Failed to sync products', details: error.message },
+        { status: 500 },
+      ),
+      authMs,
+      dbMs,
     );
   }
 
-  return NextResponse.json({
-    syncedIds: parsed.data.products.map((p) => p.id),
-  });
+  return withServerTiming(
+    NextResponse.json({
+      syncedIds: parsed.data.products.map((p) => p.id),
+    }),
+    authMs,
+    dbMs,
+  );
 }
